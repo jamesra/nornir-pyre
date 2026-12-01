@@ -231,6 +231,16 @@ class TestCommandLineImages(unittest.TestCase):
         UpdateSettingsFromArguments(args, settings=self.settings)
         self.assertEqual(self.settings.stos.stos_filename, "/new.stos")
 
+    def test_stos_argument_drops_previous_browser_folder(self) -> None:
+        """The saved browser folder would re-resolve the named file to that folder's file of the same name."""
+        self.settings.stos.stos_browser_basename = "session.stos"
+        self.settings.stos.stos_browser_flat_manual = True
+        args = argparse.Namespace(stosFullPath="/new.stos", SourceImageFullPath=None, TargetImageFullPath=None)
+        UpdateSettingsFromArguments(args, settings=self.settings)
+        self.assertIsNone(self.settings.stos.stos_opened_from_browser_folder)
+        self.assertIsNone(self.settings.stos.stos_browser_basename)
+        self.assertFalse(self.settings.stos.stos_browser_flat_manual)
+
 
 _slot = st.one_of(
     st.none(),

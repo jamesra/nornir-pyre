@@ -15,6 +15,8 @@ Pyre shows new sections once after each upgrade (**Help → What's New** shows t
 
 ## 1.8.15 — not yet released
 
+- **New: open .stos files from Explorer and from web links.** Double-click a `.stos` file (or right-click → **Open with → Pyre**) to open it in Pyre. Pyre becomes the default for `.stos` only if no other program had claimed it. Links of the form `pyre://open?stos=<path>`, such as **Open in Pyre** on the review site, open that file too; the browser asks first. Pyre opens only an existing `.stos` on a drive or network path and shows a message for anything else. Each file or link opens in a new Pyre window.
+<!-- 2026-12-01, James asked for it for the review kit. Installer registers ProgID Nornir.Pyre.stos and the pyre: scheme (pyre.exe --url "%1"); parsing in pyre/open_request.py. -->
 - **New: Registration → Estimate Scale** (rigid transforms). Measures the scale between the two images at the current angle and sets it, keeping the angle and the rotation centre in place. **Ctrl+Z** undoes it. The measurement is new and rough: on some pairs it stays close to the scale you start from, so check the result by eye.
 <!-- 2026-11-20, James asked for it. Uses RefineRigidTransformLocal's scale; on 4 RC3 pairs it stayed near its seed or hit the [0.90, 1.12] search edge (.cursor/issue-handoff/pyre-estimate-scale.md). -->
 - **Contrast is kept per image.** Each image remembers its own contrast, so opening another pair no longer shows the last pair's settings on the new images. An image you have not adjusted opens at the normal contrast (Auto for noise-crushed images).

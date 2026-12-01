@@ -137,6 +137,11 @@ def UpdateSettingsFromArguments(arg_values,
 
     if 'stosFullPath' in arg_values and arg_values.stosFullPath is not None:
         settings.stos.stos_filename = arg_values.stosFullPath
+        # Open exactly this file, as File > Open does: the previous session's browser folder
+        # would otherwise re-resolve it to that folder's file of the same name.
+        settings.stos.stos_opened_from_browser_folder = None
+        settings.stos.stos_browser_basename = None
+        settings.stos.stos_browser_flat_manual = False
         _log.info("STOS argument provided: %s", arg_values.stosFullPath)
 
     else:

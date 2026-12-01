@@ -27,6 +27,9 @@ Usage:
     -stos: Path to a STOS file to load
     -mosaic: Path to a mosaic file to load
     -tiles: Path to the tiles referred to in the mosaic file
+    <path>: A .stos file to open (what Explorer passes on double-click)
+    --url: A pyre://open?stos=<percent-encoded path> link (what a web browser passes);
+        see pyre.open_request for the accepted form
 """
 
 from __future__ import annotations
@@ -64,6 +67,7 @@ from pyre.container import IContainer
 from pyre.stos_container import StosContainer
 import pyre.commands.stos
 from pyre.frozen_paths import configure_frozen_environment
+from pyre.open_request import OpenRequestError, check_url_argv, resolve_startup_stos
 from pyre.settings import AppSettings
 from pyre.settings.persistence import save_app_settings
 from pyre.ui.window_geometry import apply_saved_window_geometry, capture_window_geometry
@@ -278,7 +282,44 @@ def ProcessArgs():
                         dest='mosaicTilesFullPath'
                         )
 
+    parser.add_argument('stos_path',
+                        nargs='?',
+                        default=None,
+                        help='A .stos file to open (Explorer passes this when you double-click one)',
+                        )
+
+    parser.add_argument('--url',
+                        action='store',
+                        required=False,
+                        type=str,
+                        default=None,
+                        help='A pyre://open?stos=<percent-encoded path> link to open (from a web browser)',
+                        dest='pyre_url'
+                        )
+
     return parser
+
+
+def parse_startup_arguments(argv: list[str]) -> tuple[argparse.Namespace, OpenRequestError | None]:
+    """Parse Pyre's command line and resolve the STOS to open from ``-stos``, a path or ``--url``.
+
+    A rejected path or link does not stop Pyre: the error is returned for the caller to show,
+    and ``stosFullPath`` is left ``None`` so the previous session is restored. A ``--url``
+    command line with any other argument is rejected before argparse sees it.
+    """
+    parser = ProcessArgs()
+    try:
+        check_url_argv(argv)
+    except OpenRequestError as e:
+        return parser.parse_args([]), e
+    arg_values = parser.parse_args(argv[1:])
+    try:
+        arg_values.stosFullPath = resolve_startup_stos(
+            arg_values.stosFullPath, arg_values.stos_path, arg_values.pyre_url)
+    except OpenRequestError as e:
+        arg_values.stosFullPath = None
+        return arg_values, e
+    return arg_values, None
 
 
 def readme(path) -> str:
@@ -403,8 +444,7 @@ def main_qt(window_manager: IWindowManager = Provide[IContainer.window_manager],
             settings: AppSettings = Provide[IContainer.settings]):
     """Main entry point for the QT version of the application"""
     # Context Sharing must be set before creating QApplication
-    args = ProcessArgs()
-    arg_values = args.parse_args()
+    arg_values, open_request_error = parse_startup_arguments(sys.argv)
 
     DefineDefaultSurface()
     QApplication.setAttribute(Qt.ApplicationAttribute.AA_ShareOpenGLContexts, True)
@@ -461,6 +501,13 @@ def main_qt(window_manager: IWindowManager = Provide[IContainer.window_manager],
     app.aboutToQuit.connect(_persist_window_geometry)
 
     def process_arguments():
+        if open_request_error is not None:
+            logging.getLogger(__name__).warning("STOS open request rejected: %s", open_request_error)
+            QMessageBox.warning(
+                None,
+                "Could Not Open STOS File",
+                f"{open_request_error}\n\nPyre will start with the previous session.",
+            )
         pyre.state.UpdateSettingsFromArguments(arg_values)
         try:
             pyre.state.InitializeStateFromSettings(stos_transform_controller)
