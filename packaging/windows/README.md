@@ -86,6 +86,22 @@ pyre://open?stos=<percent-encoded path>
 Parsing lives in `pyre/open_request.py` (tests: `tests/test_open_request.py`). Each link or
 double-click starts a new Pyre process; there is no single-instance hand-off.
 
+Review links (the review site's "Open in Pyre" on a question with `pyre`):
+
+```
+pyre://review?stos=<percent-encoded http(s) URL>&submit=<percent-encoded http(s) URL>
+```
+
+- Each parameter exactly once, nothing else; both must be http(s) URLs with a host.
+- Pyre downloads the `.stos` and every image and mask it names by URL (each line must be one) into
+  `%LOCALAPPDATA%\Nornir\Pyre\review\<hash of the .stos URL>\`, named after each URL's last path part,
+  writes a local copy naming the downloads and opens it. Files already there are reused.
+- **File > Submit to Review** (shown only in a Pyre started from such a link) asks, saves the current
+  registration as `submitted.stos` in that folder, puts the URLs back and POSTs it
+  (`Content-Type: application/x-stos`) to the submit URL. An image that is not one of the downloads is refused.
+- Code: `pyre/review_session.py` (download, URL restore, submit), `pyre/ui/review_mode.py` (dialogs);
+  tests: `tests/test_review_session.py`.
+
 ## End-user install
 
 See https://nornir.github.io/packages/pyre_install.html

@@ -13,6 +13,13 @@ The path is percent-encoded as one query value (JavaScript ``encodeURIComponent`
 ``urllib.parse.quote(path, safe='')``). ``+`` is a literal plus, not a space. The path must be a
 drive path (``C:\\...``) or a UNC path (``\\\\server\\share\\...``) to an existing file ending in
 ``.stos`` (any case).
+
+Review links (the review site's "Open in Pyre"; see :mod:`pyre.review_session`)::
+
+    pyre://review?stos=<percent-encoded http(s) URL>&submit=<percent-encoded http(s) URL>
+
+Pyre downloads that .stos and the images and masks it names by URL, and File > Submit to Review posts the
+registration to the submit URL.
 """
 
 from __future__ import annotations
@@ -23,8 +30,11 @@ import re
 from collections.abc import Callable, Sequence
 from urllib.parse import unquote, urlsplit
 
+from pyre.review_session import ReviewRequest
+
 URL_SCHEME = "pyre"
 URL_ACTION = "open"
+URL_REVIEW_ACTION = "review"
 URL_STOS_KEY = "stos"
 URL_ARGUMENT = "--url"
 STOS_EXTENSION = ".stos"
@@ -91,6 +101,73 @@ def validate_stos_file(path: str, is_file: Callable[[str], bool] = os.path.isfil
     if not is_file(normalized):
         raise OpenRequestError(f"The STOS file does not exist or cannot be reached:\n{normalized}")
     return normalized
+
+
+def _split_pyre_url(url: str, action: str, keys: tuple[str, ...]) -> dict[str, str]:
+    """Check a ``pyre://<action>?k=v&...`` link's shape and return each key's decoded value (each exactly once)."""
+    if not url:
+        raise OpenRequestError("The pyre link is empty.")
+    if len(url) > _MAX_URL_LENGTH:
+        raise OpenRequestError(f"The pyre link is longer than {_MAX_URL_LENGTH} characters.")
+    if any(ord(ch) <= 32 or ord(ch) == 127 for ch in url):
+        raise OpenRequestError("The pyre link contains spaces or control characters; "
+                               "its values must be percent-encoded.")
+    try:
+        parts = urlsplit(url)
+    except ValueError as e:
+        raise OpenRequestError(f"The pyre link could not be parsed: {e}") from e
+    form = "&".join(f"{k}=<...>" for k in keys)
+    if parts.scheme.lower() != URL_SCHEME:
+        raise OpenRequestError(f"Only {URL_SCHEME}:// links are accepted, not: {url}")
+    if parts.netloc.lower() != action or parts.path not in ("", "/"):
+        raise OpenRequestError(f"Unknown pyre link action. Expected {URL_SCHEME}://{action}?{form}: {url}")
+    if parts.fragment:
+        raise OpenRequestError(f"The pyre link must not have a #fragment: {url}")
+    values: dict[str, list[str]] = {k: [] for k in keys}
+    for pair in parts.query.split("&") if parts.query else []:
+        key, sep, raw_value = pair.partition("=")
+        if key not in values or not sep:
+            raise OpenRequestError(f"The pyre link may only contain {form}, not '{pair}'.")
+        try:
+            values[key].append(unquote(raw_value, encoding="utf-8", errors="strict"))
+        except UnicodeDecodeError as e:
+            raise OpenRequestError(f"The pyre link is not valid UTF-8: {e}") from e
+    out = {}
+    for key, found in values.items():
+        if len(found) != 1 or not found[0]:
+            raise OpenRequestError(f"The pyre link must contain {key}=<...> exactly once: {url}")
+        out[key] = found[0]
+    return out
+
+
+def is_review_url(url: str | None) -> bool:
+    """True for a ``pyre://review`` link (checked in full by :func:`parse_review_url`)."""
+    if not url:
+        return False
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return False
+    return parts.scheme.lower() == URL_SCHEME and parts.netloc.lower() == URL_REVIEW_ACTION
+
+
+def parse_review_url(url: str) -> ReviewRequest:
+    """Return the .stos and submit URLs of a ``pyre://review?stos=<url>&submit=<url>`` link.
+
+    Raises:
+        OpenRequestError: The link's shape is wrong, or either value is not an http(s) URL with a host.
+    """
+    values = _split_pyre_url(url, URL_REVIEW_ACTION, ("stos", "submit"))
+    for key, value in values.items():
+        try:
+            parts = urlsplit(value)
+        except ValueError as e:
+            raise OpenRequestError(f"The review link's {key} URL could not be parsed: {e}") from e
+        if parts.scheme.lower() not in ("http", "https") or not parts.hostname:
+            raise OpenRequestError(f"The review link's {key} must be an http(s) URL: {value}")
+        if any(ord(ch) <= 32 or ord(ch) == 127 for ch in value):
+            raise OpenRequestError(f"The review link's {key} URL contains spaces or control characters: {value}")
+    return ReviewRequest(stos_url=values["stos"], submit_url=values["submit"])
 
 
 def parse_pyre_url(url: str) -> str:

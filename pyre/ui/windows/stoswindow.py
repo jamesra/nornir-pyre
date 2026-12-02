@@ -555,6 +555,16 @@ class StosWindow(PyreWindowBase):
         if menuSaveStos not in StosWindow._save_stos_menu_actions:
             StosWindow._save_stos_menu_actions.append(menuSaveStos)
 
+        # Review mode only (started from a review site's pyre://review link): send the registration back.
+        menuSubmitReview = filemenu.addAction("Submit to &Review…")
+        menuSubmitReview.triggered.connect(self.onSubmitToReview)  # type: ignore[union-attr]
+
+        def _sync_review_action() -> None:
+            from pyre.review_session import active_session
+            menuSubmitReview.setVisible(active_session() is not None)  # type: ignore[union-attr]
+        _sync_review_action()
+        filemenu.aboutToShow.connect(_sync_review_action)  # type: ignore[union-attr]
+
         menuSaveWarpedImage = filemenu.addAction("Save &Warped Image…")
         menuSaveWarpedImage.triggered.connect(self.onSaveWarpedImage)  # type: ignore[union-attr]
         if menuSaveWarpedImage not in StosWindow._save_warped_menu_actions:
@@ -1775,6 +1785,14 @@ class StosWindow(PyreWindowBase):
         if not self._confirm_save_across_volumes(fullpath):
             return
         self._submit_async_stos_save(fullpath)
+
+    def onSubmitToReview(self):
+        """Handle File > Submit to Review (review mode)."""
+        if (self._transform_controller is None or StosWindow._stos_save_in_progress
+                or StosWindow.browser_load_in_progress()):
+            return
+        from pyre.ui.review_mode import submit_to_review
+        submit_to_review(self)
 
     def _confirm_save_across_volumes(self, fullpath: str) -> bool:
         """Warn when the open pair's images belong to another volume than *fullpath*.

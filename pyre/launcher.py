@@ -67,7 +67,8 @@ from pyre.container import IContainer
 from pyre.stos_container import StosContainer
 import pyre.commands.stos
 from pyre.frozen_paths import configure_frozen_environment
-from pyre.open_request import OpenRequestError, check_url_argv, resolve_startup_stos
+from pyre.open_request import (OpenRequestError, check_url_argv, is_review_url, parse_review_url,
+                               resolve_startup_stos)
 from pyre.settings import AppSettings
 from pyre.settings.persistence import save_app_settings
 from pyre.ui.window_geometry import apply_saved_window_geometry, capture_window_geometry
@@ -293,7 +294,8 @@ def ProcessArgs():
                         required=False,
                         type=str,
                         default=None,
-                        help='A pyre://open?stos=<percent-encoded path> link to open (from a web browser)',
+                        help='A pyre://open?stos=<percent-encoded path> or pyre://review?stos=<url>&submit=<url> '
+                             'link to open (from a web browser)',
                         dest='pyre_url'
                         )
 
@@ -313,6 +315,15 @@ def parse_startup_arguments(argv: list[str]) -> tuple[argparse.Namespace, OpenRe
     except OpenRequestError as e:
         return parser.parse_args([]), e
     arg_values = parser.parse_args(argv[1:])
+    arg_values.review_request = None
+    if is_review_url(arg_values.pyre_url):
+        # Downloaded and opened in process_arguments, once the windows exist (pyre.review_session).
+        try:
+            arg_values.review_request = parse_review_url(arg_values.pyre_url)
+        except OpenRequestError as e:
+            return arg_values, e
+        arg_values.pyre_url = None
+        return arg_values, None
     try:
         arg_values.stosFullPath = resolve_startup_stos(
             arg_values.stosFullPath, arg_values.stos_path, arg_values.pyre_url)
@@ -508,6 +519,10 @@ def main_qt(window_manager: IWindowManager = Provide[IContainer.window_manager],
                 "Could Not Open STOS File",
                 f"{open_request_error}\n\nPyre will start with the previous session.",
             )
+        review_request = getattr(arg_values, "review_request", None)
+        if review_request is not None:
+            from pyre.ui.review_mode import open_review
+            arg_values.stosFullPath = open_review(review_request, window_manager[ViewType.Composite])
         pyre.state.UpdateSettingsFromArguments(arg_values)
         try:
             pyre.state.InitializeStateFromSettings(stos_transform_controller)

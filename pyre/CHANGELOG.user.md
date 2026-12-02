@@ -13,7 +13,12 @@ Notes for whoever updates this file. Comments like this one are not shown in Pyr
 Curated notes for **end users** of the Windows installer (not a full developer git log).
 Pyre shows new sections once after each upgrade (**Help → What's New** shows them anytime).
 
-## 1.8.15 — not yet released
+## 1.8.16 — not yet released
+
+- **New: review mode for the review site.** **Open in Pyre** on a review question now downloads the pair's `.stos`, images and masks from the web and opens them; nothing needs to be on a mapped drive. Register as usual (**Ctrl+S** still saves a copy wherever you like), then **File → Submit to Review** sends the registration back as the question's answer. The menu item shows only in a Pyre started from such a link.
+<!-- 2026-12-01, James 96/97: Pyre pulls images and masks from any http(s) URL; the asking session gives the .stos URL; the answer carries the .stos and the session maps URLs back (review_client.py stos-answer). pyre://review?stos=<url>&submit=<url>; pyre/review_session.py, pyre/ui/review_mode.py. -->
+
+## 1.8.15 — 2026-12-01
 
 - **New: open .stos files from Explorer and from web links.** Double-click a `.stos` file (or right-click → **Open with → Pyre**) to open it in Pyre. Pyre becomes the default for `.stos` only if no other program had claimed it. Links of the form `pyre://open?stos=<path>`, such as **Open in Pyre** on the review site, open that file too; the browser asks first. Pyre opens only an existing `.stos` on a drive or network path and shows a message for anything else. Each file or link opens in a new Pyre window.
 <!-- 2026-12-01, James asked for it for the review kit. Installer registers ProgID Nornir.Pyre.stos and the pyre: scheme (pyre.exe --url "%1"); parsing in pyre/open_request.py. -->
