@@ -93,7 +93,8 @@ pyre://review?stos=<percent-encoded http(s) URL>&submit=<percent-encoded http(s)
 ```
 
 - Each parameter exactly once, nothing else; both must be http(s) URLs with a host.
-- Pyre downloads the `.stos` and every image and mask it names by URL (each line must be one) into
+- Pyre downloads the `.stos` and every image and mask it names, by URL or by a path relative to the `.stos` URL
+  (drive and UNC paths are refused), into
   `%LOCALAPPDATA%\Nornir\Pyre\review\<hash of the .stos URL>\`, named after each URL's last path part,
   writes a local copy naming the downloads and opens it. Files already there are reused.
 - **File > Submit to Review** (shown only in a Pyre started from such a link) asks, saves the current

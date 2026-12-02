@@ -22,11 +22,12 @@ import urllib.error
 import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass
-from urllib.parse import unquote, urlsplit
+from urllib.parse import quote, unquote, urljoin, urlsplit
 
 from pyre.frozen_paths import user_data_dir
 
 URL_RE = re.compile(r"^https?://", re.IGNORECASE)
+_ABSOLUTE_PATH = re.compile(r"^([A-Za-z]:|[\\/]{2})")
 ROLES = {0: "control image", 1: "mapped image", 8: "control mask", 9: "mapped mask"}
 SESSION_FILE = "review.json"
 _MAX_STOS_BYTES = 16 * 1024 * 1024
@@ -93,6 +94,22 @@ def stos_path_lines(lines: list[str]) -> list[int]:
     return out
 
 
+def resolve_line(line: str, stos_url: str, role: str) -> str:
+    """The URL of an image or mask line: an http(s) URL as is, or a path relative to the .stos URL (a .stos served from
+    its own folder, e.g. storage2's https, names its images relative to itself). The review site resolves it the same
+    way.
+
+    Raises:
+        ReviewError: The line is a drive or network path, which cannot be fetched over http.
+    """
+    if URL_RE.match(line):
+        return line
+    if not line or _ABSOLUTE_PATH.match(line):
+        raise ReviewError(f"The review .stos names its {role} by a drive or network path, not a URL or a path "
+                          f"relative to the .stos:\n{line}")
+    return urljoin(stos_url, quote(line.replace("\\", "/")))
+
+
 def _url_file_name(url: str) -> str:
     """A safe local file name from the last part of *url*'s path."""
     name = _SAFE_NAME.sub("_", unquote(posixpath.basename(urlsplit(url).path))).strip("._")
@@ -154,9 +171,7 @@ def download_review(request: ReviewRequest, progress: Progress | None = None,
     url_by_local_name: dict[str, str] = {}
     local_name_by_url: dict[str, str] = {}
     for i in stos_path_lines(lines):
-        url = lines[i].strip()
-        if not URL_RE.match(url):
-            raise ReviewError(f"The review .stos names its {ROLES[i]} by a path, not an http(s) URL:\n{url}")
+        url = resolve_line(lines[i].strip(), request.stos_url, ROLES[i])
         name = local_name_by_url.get(url)
         if name is None:
             name = _url_file_name(url)

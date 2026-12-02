@@ -36,6 +36,10 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         base = f"http://127.0.0.1:{self.server.server_port}"
         if self.path == "/q.stos":
             body = stos_lines([base + p for p in ("/a/s2.png", "/b/s1.png", "/a/mask.png", "/b/mask.png")]).encode()
+        elif self.path == "/start/rel.stos":  # served from its folder: images relative to it
+            body = stos_lines(["../a/s2.png", r"..\b\s1.png", "../a/mask.png", "../b/mask.png"]).encode()
+        elif self.path == "/start/unc.stos":
+            body = stos_lines([r"\\storage2\Data\s2.png", "s1.png", "m.png", "m.png"]).encode()
         elif self.path in FILES:
             body = FILES[self.path]
         else:
@@ -109,6 +113,16 @@ def test_download_restore_and_submit(site, tmp_path):
 def test_download_errors(site, tmp_path):
     with pytest.raises(ReviewError, match="HTTP 404"):
         download_review(ReviewRequest(site + "/missing.stos", site + "/answer"), root=str(tmp_path))
+    with pytest.raises(ReviewError, match="drive or network path"):
+        download_review(ReviewRequest(site + "/start/unc.stos", site + "/answer"), root=str(tmp_path))
+
+
+def test_relative_lines_resolve_against_the_stos_url(site, tmp_path):
+    session = download_review(ReviewRequest(site + "/start/rel.stos", site + "/answer"), root=str(tmp_path))
+    with open(os.path.join(session.folder, "s1.png"), "rb") as f:
+        assert f.read() == b"png-one"
+    urls = [site + p for p in ("/a/s2.png", "/b/s1.png", "/a/mask.png", "/b/mask.png")]
+    assert restore_urls(stos_lines(["s2.png", "s1.png", "mask.png", "9_mask.png"]), session) == stos_lines(urls)
 
 
 @pytest.mark.graphical
