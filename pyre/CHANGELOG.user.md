@@ -13,10 +13,14 @@ Notes for whoever updates this file. Comments like this one are not shown in Pyr
 Curated notes for **end users** of the Windows installer (not a full developer git log).
 Pyre shows new sections once after each upgrade (**Help → What's New** shows them anytime).
 
-## 1.8.16 — not yet released
+## 1.8.17 — not yet released
+
+## 1.8.16 — 2026-12-02
 
 - **New: review mode for the review site.** **Open in Pyre** on a review question now downloads the pair's `.stos`, images and masks from the web and opens them; nothing needs to be on a mapped drive. Register as usual (**Ctrl+S** still saves a copy wherever you like), then **File → Submit to Review** sends the registration back as the question's answer. The menu item shows only in a Pyre started from such a link.
 <!-- 2026-12-01, James 96/97: Pyre pulls images and masks from any http(s) URL; the asking session gives the .stos URL; the answer carries the .stos and the session maps URLs back (review_client.py stos-answer). pyre://review?stos=<url>&submit=<url>; pyre/review_session.py, pyre/ui/review_mode.py. -->
+- **Review links open .stos files that name images relative to themselves.** A review question whose `.stos` names its images as `../images/...` (relative to where the `.stos` is served) now opens; before, Pyre refused it with "names its control image by a path, not an http(s) URL". Drive and network paths are still refused, since they cannot be downloaded.
+<!-- 2026-12-03, James on q000319; nornir-pyre e8fa9b9, review_session.resolve_line. -->
 
 ## 1.8.15 — 2026-12-01
 
