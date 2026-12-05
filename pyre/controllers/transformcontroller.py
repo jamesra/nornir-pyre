@@ -647,7 +647,16 @@ class TransformController:
 
         If a display lookat was cached (freeze / busy registration), stash it so composite
         panels can rebase ``camera.lookat`` before the next paint.
+
+        While the composite display is frozen (control-point drag, busy Spacebar points,
+        registration apply, or RBF prewarm hold), keep the display lookat. Clearing it
+        forced paints to treat source-space ``camera.lookat`` as display space, so
+        right-drag pan appeared dead until another registration rebased the framing.
         """
+        if self.freeze_composite_display_during_point_drag():
+            self._cached_composite_display_bounds = None
+            self._cached_composite_bounds_src = None
+            return
         if self._cached_composite_display_lookat is not None:
             self._pending_composite_display_preserve = np.asarray(
                 self._cached_composite_display_lookat, dtype=np.float64).ravel()[:2].copy()

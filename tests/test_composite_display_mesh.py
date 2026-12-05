@@ -97,12 +97,41 @@ class TestCompositeDisplayMesh(unittest.TestCase):
         point_id = self.controller.point_id_for_index(0)
         assert point_id is not None
         self.controller.mark_busy_points("register", [point_id])
-        self.controller._clear_composite_display_cache()
+        # Force an empty cache: _clear_composite_display_cache keeps the lookat while frozen.
+        self.controller._cached_composite_display_lookat = None
+        self.controller._cached_composite_lookat_src = None
         with patch.object(
                 self.controller, "Transform",
                 side_effect=AssertionError("Transform must not run while points are busy")):
             fallback = display_lookat_for_composite(self.camera, self.controller)
         np.testing.assert_allclose(fallback, self.camera.lookat)
+
+    def test_clear_cache_while_busy_keeps_display_lookat_so_pan_still_works(self) -> None:
+        """Spacebar/relax used to clear the display lookat while points were still busy.
+
+        Composite then treated source-space camera.lookat as display space, so right-drag
+        pan appeared dead until another registration rebased the framing (James, 2026-11-19).
+        """
+        camera = _TestCamera(np.array([20.0, 30.0], dtype=np.float64))
+        display_before = display_lookat_for_composite(camera, self.controller)
+        # Mesh warps lookat into a different display point; source-as-display would be wrong.
+        self.assertFalse(np.allclose(display_before, camera.lookat, atol=1.0))
+        point_id = self.controller.point_id_for_index(0)
+        assert point_id is not None
+        self.controller.mark_busy_points("register", [point_id])
+        self.controller._clear_composite_display_cache()
+        delta_display = np.array([3.0, -5.0], dtype=np.float64)
+        with (
+            patch.object(
+                self.controller, "Transform",
+                side_effect=AssertionError("Transform must not run while points are busy")),
+            patch.object(
+                self.controller, "InverseTransform",
+                side_effect=AssertionError("InverseTransform must not run while points are busy")),
+        ):
+            apply_composite_display_pan_delta(camera, self.controller, delta_display)
+            display_after = display_lookat_for_composite(camera, self.controller)
+        np.testing.assert_allclose(display_after, display_before + delta_display, rtol=1e-4, atol=1e-3)
 
     def test_pan_while_busy_shifts_cached_display_lookat_without_transform(self) -> None:
         """Right-drag pan must move the frozen composite view, not chatter lookat."""
