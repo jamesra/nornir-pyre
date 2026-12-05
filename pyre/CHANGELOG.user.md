@@ -15,6 +15,9 @@ Pyre shows new sections once after each upgrade (**Help → What's New** shows t
 
 ## 1.8.17 — not yet released
 
+- **Fix: Composite pan could stick until the next Spacebar.** After a registration or grid settle, right-drag and **W/A/S/D** in the Composite window could stop moving the images until you registered again. Pan keeps working through that wait now.
+<!-- 2026-11-19, James: pan dead after long delay; Spacebar broke it loose. Alignment/relax called _clear_composite_display_cache while busy_point_ids still froze the display; paints then used source-space lookat as display. Keep the display lookat while freeze_composite_display_during_point_drag(). Guard: test_clear_cache_while_busy_keeps_display_lookat_so_pan_still_works. Committed 2026-12-05 (James, Dispatcher #127). -->
+
 ## 1.8.16 — 2026-12-02
 
 - **New: review mode for the review site.** **Open in Pyre** on a review question now downloads the pair's `.stos`, images and masks from the web and opens them; nothing needs to be on a mapped drive. Register as usual (**Ctrl+S** still saves a copy wherever you like), then **File → Submit to Review** sends the registration back as the question's answer. The menu item shows only in a Pyre started from such a link.
@@ -32,8 +35,6 @@ Pyre shows new sections once after each upgrade (**Help → What's New** shows t
 <!-- 2026-11-20, James "97) Yes": RC3 1025 showed 0325's 169.6/218.9 because Source/Target contrast was global. UISettings.image_contrasts keyed by contrast_key(path). -->
 - **Auto contrast ignores the masked border.** Auto used to count the black border around the section, which set Min near 0 and the gamma to its limit. The histogram now also shows the gamma curve and the mid-grey intensity, as in Viking.
 - **Brute Force asks how much to search.** **Rotate/Translate → Brute Force** opens a window for the angles, scale search, flipped check and image size, shows how big the search is, and keeps your choice for next time. **Defaults** goes back to the full search. Its progress bar now runs once from start to end instead of restarting for every scale.
-- **Fix: Composite pan could stick until the next Spacebar.** After a registration or grid settle, right-drag and **W/A/S/D** in the Composite window could stop moving the images until you registered again. Pan keeps working through that wait now.
-<!-- 2026-11-19, James: pan dead after long delay; Spacebar broke it loose. Alignment/relax called _clear_composite_display_cache while busy_point_ids still froze the display; paints then used source-space lookat as display. Keep the display lookat while freeze_composite_display_during_point_drag(). Guard: test_clear_cache_while_busy_keeps_display_lookat_so_pan_still_works. -->
 - **Right-drag pans Source and Target at cursor speed again.** After a registration or other change replaced the transform, those panels could end up with two active mouse handlers and pan twice as far as the mouse moved.
 - **Spacebar registers much better near tissue edges.** Masked areas are now left out of the match instead of being filled with random noise, so a point next to the edge of the section, a fold or a hole no longer locks onto the noise or the edge. On four RC3 pairs, points with half their window off the tissue landed correctly about 3-4 times as often, interior points 1.5 times as often, and each point is a little faster.
 <!-- 2026-11-19 nornir-imageregistration masked_correlation (band-pass by normalized convolution + Padfield masked NCC, peaks ranked by atanh(r)*sqrt(overlap)); AttemptAlignPoint target_mask/source_mask; Pyre passes BlendedMask. A/B numbers in the imageregistration stage 2 commit. -->
