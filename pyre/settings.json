@@ -17,13 +17,16 @@
         "source_contrast": {
             "min": 0.0,
             "max": 255.0,
-            "gamma": 1.0
+            "gamma": 1.0,
+            "auto_gamma": false
         },
         "target_contrast": {
             "min": 0.0,
             "max": 255.0,
-            "gamma": 1.0
-        }
+            "gamma": 1.0,
+            "auto_gamma": false
+        },
+        "image_contrasts": {}
     },
     "stos": {
         "stos_dirname": null,
@@ -64,6 +67,15 @@
             "preview_pass_transforms": true,
             "gpu_preview_grid_convert": true,
             "masked_relax_min_unmasked": 0.25
+        },
+        "brute_search": {
+            "full_circle": true,
+            "max_angle": 15.0,
+            "angle_step_size": 2.0,
+            "search_scale": true,
+            "try_flipped": true,
+            "min_overlap": 0.75,
+            "largest_dimension": 818
         },
         "source_image": null,
         "target_image": null,
