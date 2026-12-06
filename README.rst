@@ -10,7 +10,7 @@ Documentation
 * **Windows install (end users):** https://nornir.github.io/packages/pyre_install.html
 * **Development and packaging:** https://nornir.github.io/development/pyre_development.html
 * **Using Pyre (controls):** https://connectomes.pitt.edu/how-to/correct-a-registration-in-pyre.html
-* **Build a volume:** https://nornir.github.io/guides/build_volume.html
+* **Build a volume:** https://connectomes.pitt.edu/how-to/build-a-volume.html
 * **Related overview:** https://nornir.github.io/packages/other_packages.html
 
 Overview
