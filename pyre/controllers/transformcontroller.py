@@ -482,7 +482,7 @@ class TransformController:
     Debug: bool
     ShowWarped: bool
     DefaultToForwardTransform: bool
-    _selected_points: set[int] = set()
+    _own_selection: set[int]  # the selection when no shared UI set was injected (headless use)
     _change_event_pending: bool = False  # True while a coalesced OnChange notification is queued
     _interactive_repaint_pending: bool = False
     _point_moved_event_pending: bool = False
@@ -618,7 +618,7 @@ class TransformController:
         Previous row indices do not refer to the new model. Leaving them set
         blocks whole-transform gestures (Shift+wheel scale, Space registration).
         """
-        self._selected_points.clear()
+        self._own_selection.clear()
         self._registration_reselect_ids.clear()
         self._suppress_registration_reselect = False
         ui = self._ui_selected_points
@@ -855,12 +855,13 @@ class TransformController:
         return output
 
     @property
-    def selected_points(self) -> set[int]:
-        return self._selected_points
+    def selected_points(self) -> set[int] | ObservableSet[int]:
+        """The selected control point indices: the shared STOS selection the panels draw
+        (StosContainer.selected_points), or the controller's own set when none was injected.
 
-    @selected_points.setter
-    def selected_points(self, value: set[int]):
-        self._selected_points = value
+        There is one selection: an internal copy beside the shared set was never drawn.
+        """
+        return self._ui_selected_points if self._ui_selected_points is not None else self._own_selection
 
     @property
     def width(self) -> float | None:
@@ -1274,7 +1275,7 @@ class TransformController:
         self._registration_queue = ControlPointRegistrationQueue()
         self._busy_points = ControlPointBusySet()
         self._space_hold = SpaceHoldRegistrations()
-        self._selected_points = set()
+        self._own_selection = set()
         self._ui_selected_points = selected_points
         self._registration_reselect_ids = set()
         self._suppress_registration_reselect = False
@@ -1666,7 +1667,7 @@ class TransformController:
         if not busy_indices:
             return
         for index in busy_indices:
-            self._selected_points.discard(index)
+            self._own_selection.discard(index)
         ui = self._ui_selected_points
         if ui is not None:
             for index in busy_indices:
@@ -1769,7 +1770,6 @@ class TransformController:
         self._registration_reselect_ids.clear()
         if not to_restore:
             return
-        self._selected_points.update(to_restore)
         ui.update(to_restore)
 
     def _fire_busy_points_changed(self) -> None:

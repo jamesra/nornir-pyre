@@ -29,12 +29,25 @@ __all__ = ['ui', 'viewmodels', 'views', 'state', 'resources', 'common', 'Space',
 
 import os
 import time
+from importlib.metadata import PackageNotFoundError
+from importlib.metadata import version as _pkg_version
 
 import pydantic
 import numpy as np
 from numpy.typing import NDArray
 
 _PROCESS_START_TIME = time.strftime("%H:%M:%S")
+
+
+def _package_version() -> str:
+    """The installed pyre distribution's version, or "?" when its metadata is missing (e.g. a bundle without it)."""
+    try:
+        return _pkg_version("pyre")
+    except PackageNotFoundError:
+        return "?"
+
+
+__version__ = _package_version()
 
 
 def build_tag() -> str:
@@ -45,12 +58,7 @@ def build_tag() -> str:
     restarted after a source change, rather than still running stale
     in-memory code from before the edit.
     """
-    try:
-        from importlib.metadata import version as _pkg_version
-        pkg_version = _pkg_version("pyre")
-    except Exception:
-        pkg_version = "?"
-    return f"v{pkg_version} pid{os.getpid()} @ {_PROCESS_START_TIME}"
+    return f"v{__version__} pid{os.getpid()} @ {_PROCESS_START_TIME}"
 
 
 def _enable_pydantic_v2_basesettings_compat() -> None:

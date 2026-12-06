@@ -137,6 +137,23 @@ class TestTransformModelReplace(unittest.TestCase):
         self.assertTrue(controller.has_ui_control_point_selection())
         self.assertEqual(selection, {0})
 
+    def test_selected_points_is_the_shared_selection(self) -> None:
+        """Selecting through the controller shows in the set the panels draw (git-d5's Pyre render script, 2026-12-06:
+        points added to controller.selected_points were never drawn)."""
+        selection = ObservableSet(initial_set=None)
+        controller = TransformController(_mesh(), selected_points=selection)
+        controller.selected_points.add(2)
+        self.assertIs(controller.selected_points, selection)
+        self.assertEqual(selection, {2})
+        self.assertTrue(controller.has_ui_control_point_selection())
+
+    def test_selected_points_without_a_shared_set(self) -> None:
+        controller = TransformController(_mesh())
+        controller.selected_points.add(1)
+        self.assertEqual(controller.selected_points, {1})
+        controller.TransformModel = _rigid()
+        self.assertEqual(len(controller.selected_points), 0)
+
 
 if __name__ == "__main__":
     unittest.main()
