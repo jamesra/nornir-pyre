@@ -15,6 +15,7 @@ Pyre shows new sections once after each upgrade (**Help → What's New** shows t
 
 ## 1.8.17 — not yet released
 
+- **Ctrl+Y redoes; Tab is in Help.** **Ctrl+Y** now redoes an undone step, as in most programs (**Ctrl+X** still works). **Help → Mouse and Keyboard Controls** now lists **Tab**, which cycles the view mode in the window.
 - **Fix: Composite pan could stick until the next Spacebar.** After a registration or grid settle, right-drag and **W/A/S/D** in the Composite window could stop moving the images until you registered again. Pan keeps working through that wait now.
 <!-- 2026-11-19, James: pan dead after long delay; Spacebar broke it loose. Alignment/relax called _clear_composite_display_cache while busy_point_ids still froze the display; paints then used source-space lookat as display. Keep the display lookat while freeze_composite_display_during_point_drag(). Guard: test_clear_cache_while_busy_keeps_display_lookat_so_pan_still_works. Committed 2026-12-05 (James, Dispatcher #127). -->
 

@@ -1,7 +1,7 @@
 Pyre in-app Help (mouse and keyboard)
 =====================================
 
-Online manual: https://nornir.github.io/guides/pyre_use.html (Help → Online Manual)
+Online manual: https://connectomes.pitt.edu/how-to/correct-a-registration-in-pyre.html (Help → Online Manual)
 
 The bindings below apply to the Source, Target, and Composite STOS windows.
 
@@ -48,6 +48,7 @@ Keyboard Controls
 Navigation:
     * W, A, S, D: Pan the view
     * Page Up / Page Down: Zoom out / zoom in
+    * Tab: Cycle the view mode in this window
     * M: Match the Source, Target, and Composite windows to this window's view center and zoom
 
 Display:
@@ -63,7 +64,7 @@ Alignment:
 Editing:
     * Delete or Backspace: Delete the selected control points (Mesh and RBF)
     * Ctrl+Z: Undo a step
-    * Ctrl+X: Redo a step
+    * Ctrl+Y or Ctrl+X: Redo a step
 
 Files and help:
     * Ctrl+O: Open a STOS file

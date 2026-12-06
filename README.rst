@@ -9,7 +9,7 @@ Documentation
 * **Full manual (umbrella):** https://nornir.github.io/
 * **Windows install (end users):** https://nornir.github.io/packages/pyre_install.html
 * **Development and packaging:** https://nornir.github.io/development/pyre_development.html
-* **Using Pyre (controls):** https://nornir.github.io/guides/pyre_use.html
+* **Using Pyre (controls):** https://connectomes.pitt.edu/how-to/correct-a-registration-in-pyre.html
 * **Build a volume:** https://nornir.github.io/guides/build_volume.html
 * **Related overview:** https://nornir.github.io/packages/other_packages.html
 
@@ -79,7 +79,7 @@ Software OpenGL fallback (development troubleshooting)::
 
 Mouse, keyboard, and alignment controls are in the manual:
 
-https://nornir.github.io/guides/pyre_use.html
+https://connectomes.pitt.edu/how-to/correct-a-registration-in-pyre.html
 
 Where user-facing documentation goes
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -87,7 +87,7 @@ Where user-facing documentation goes
 User-facing documentation lives in the umbrella repository (jamesra/nornir), not in this package:
 
 * Install guide and package page: ``docs/packages/pyre_install.rst``
-* Using Pyre (controls and workflows): ``docs/guides/pyre_use.rst``
+* Using Pyre (controls and workflows): https://connectomes.pitt.edu/how-to/correct-a-registration-in-pyre.html (connectomes-docs ``source/how-to/correct-a-registration-in-pyre.md``)
 * Development and packaging: ``docs/development/pyre_development.rst``
 
 Keep this README a short landing page. In-app Help reads ``pyre/README.txt``; update that file when mouse or keyboard controls change. Never edit the built site in ``nornir.github.io``; it is CI deploy output.

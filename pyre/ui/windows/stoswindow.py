@@ -69,7 +69,7 @@ _warped_save_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="py
 _DEFAULT_BROWSER_LAYOUT_WIDTH = 350
 
 # Help → Online Manual; the same link heads the bundled help text (pyre/README.txt).
-PYRE_MANUAL_URL = "https://nornir.github.io/guides/pyre_use.html"
+PYRE_MANUAL_URL = "https://connectomes.pitt.edu/how-to/correct-a-registration-in-pyre.html"
 
 _STOS_WINDOW_BASE_TITLES: dict[ViewType, str] = {
     ViewType.Source: "Source Image",

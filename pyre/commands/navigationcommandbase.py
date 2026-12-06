@@ -584,7 +584,7 @@ class NavigationCommandBase(UICommandBase, abc.ABC):
 
         elif symbol == 'z' and e.modifiers() & Qt.KeyboardModifier.ControlModifier:
             self.history_manager.Undo()
-        elif symbol == 'x' and e.modifiers() & Qt.KeyboardModifier.ControlModifier:
+        elif symbol in ('x', 'y') and e.modifiers() & Qt.KeyboardModifier.ControlModifier:
             self.history_manager.Redo()
         elif symbol == 'f':
             self._transform_controller.FlipWarped()
