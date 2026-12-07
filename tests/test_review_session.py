@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 import http.server
+import io
 import os
 import threading
+import urllib.request
 from collections.abc import Iterator
 from urllib.parse import quote
 
 import pytest
+
+from pyre import __version__, review_session
 from pyre.open_request import OpenRequestError, is_review_url, parse_review_url
 from pyre.review_session import (
     ReviewError,
@@ -125,12 +129,41 @@ def test_relative_lines_resolve_against_the_stos_url(site, tmp_path):
     assert restore_urls(stos_lines(["s2.png", "s1.png", "mask.png", "9_mask.png"]), session) == stos_lines(urls)
 
 
+def test_every_request_sends_pyre_user_agent(tmp_path, monkeypatch):
+    """Cloudflare refuses urllib's default agent (403, error code 1010): downloads and the submit POST all carry
+    "Pyre/<version>"."""
+    base = "https://review.example/q"
+    bodies = {base + "/q.stos": stos_lines([base + p for p in ("/s2.png", "/s1.png", "/m2.png", "/m1.png")]).encode()}
+    sent: list[urllib.request.Request] = []
+
+    class _Response(io.BytesIO):
+        headers: dict[str, str]
+
+        def __init__(self, body: bytes) -> None:
+            super().__init__(body)
+            self.headers = {}
+
+    def fake_urlopen(req: urllib.request.Request, timeout: float) -> _Response:
+        sent.append(req)
+        return _Response(bodies.get(req.full_url, b'{"status": "answered"}'))
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    session = download_review(ReviewRequest(base + "/q.stos", base + "/answer"), root=str(tmp_path))
+    submit(stos_lines(["s2.png", "s1.png", "m2.png", "m1.png"]), session)
+
+    assert [r.get_method() for r in sent] == ["GET"] * 5 + ["POST"]
+    assert review_session.USER_AGENT == f"Pyre/{__version__}"
+    for r in sent:
+        assert r.get_header("User-agent") == f"Pyre/{__version__}", r.full_url
+    assert sent[-1].get_header("Content-type") == "application/x-stos"
+
+
 @pytest.mark.graphical
 def test_qt_open_and_submit(site, tmp_path, monkeypatch):
     """open_review downloads with its progress dialog; Submit to Review confirms, saves and posts."""
     from nornir_imageregistration.files.stosfile import StosFile
     from PyQt6.QtWidgets import QApplication, QMessageBox, QWidget
-    from pyre import review_session
+
     from pyre.ui import review_mode
 
     _app = QApplication.instance() or QApplication([])

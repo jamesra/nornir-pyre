@@ -24,6 +24,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from urllib.parse import quote, unquote, urljoin, urlsplit
 
+from pyre import __version__
 from pyre.frozen_paths import user_data_dir
 
 URL_RE = re.compile(r"^https?://", re.IGNORECASE)
@@ -34,7 +35,9 @@ _MAX_STOS_BYTES = 16 * 1024 * 1024
 _MAX_IMAGE_BYTES = 4 * 1024 * 1024 * 1024
 _CHUNK = 1024 * 1024
 _TIMEOUT_S = 60
-_USER_AGENT = "nornir-pyre-review"
+# Cloudflare's Browser Integrity Check refuses urllib's default "Python-urllib/x.y" (403, error code 1010) on
+# review.codepharm.net, so every request goes through _request with this agent.
+USER_AGENT = f"Pyre/{__version__}"
 _SAFE_NAME = re.compile(r"[^A-Za-z0-9._\-]+")
 
 # Progress callback: (file name, bytes so far, total bytes or None). Returns False to cancel.
@@ -116,10 +119,18 @@ def _url_file_name(url: str) -> str:
     return name or "image"
 
 
+def _request(url: str, data: bytes | None = None, headers: dict[str, str] | None = None,
+             method: str | None = None) -> object:
+    """Open *url* with Pyre's User-Agent; every HTTP request Pyre makes goes through here."""
+    req = urllib.request.Request(url, data=data, method=method,
+                                 headers={**(headers or {}), "User-Agent": USER_AGENT})
+    return urllib.request.urlopen(req, timeout=_TIMEOUT_S)
+
+
 def _open(url: str) -> object:
-    req = urllib.request.Request(url, headers={"User-Agent": _USER_AGENT})
+    """GET *url*; download failures become ReviewError."""
     try:
-        return urllib.request.urlopen(req, timeout=_TIMEOUT_S)
+        return _request(url)
     except urllib.error.HTTPError as e:
         raise ReviewError(f"Download failed (HTTP {e.code}):\n{url}") from e
     except (OSError, ValueError) as e:
@@ -218,10 +229,9 @@ def restore_urls(stos_text: str, session: ReviewSession) -> str:
 def submit(stos_text: str, session: ReviewSession) -> str:
     """POST the .stos (URLs restored) to the review's submit URL; return the server's reply text."""
     body = restore_urls(stos_text, session).encode("utf-8")
-    req = urllib.request.Request(session.request.submit_url, data=body, method="POST",
-                                 headers={"Content-Type": "application/x-stos", "User-Agent": _USER_AGENT})
     try:
-        with urllib.request.urlopen(req, timeout=_TIMEOUT_S) as r:
+        with _request(session.request.submit_url, data=body, method="POST",  # type: ignore[attr-defined]
+                      headers={"Content-Type": "application/x-stos"}) as r:
             return r.read().decode("utf-8", "replace")
     except urllib.error.HTTPError as e:
         detail = e.read().decode("utf-8", "replace")
