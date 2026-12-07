@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import json
 import logging
 import os
 from typing import cast
@@ -19,7 +20,12 @@ from numpy.typing import NDArray
 from PIL import Image
 
 from pyre.container import IContainer
-from pyre.settings.app import AppSettings, ImageDisplayContrast
+from pyre.settings.app import (
+    AppSettings,
+    ImageDisplayContrast,
+    ImageFileStamp,
+    SavedImageContrast,
+)
 from pyre.space import Space
 
 LEVEL_MIN: float = 0.0
@@ -137,20 +143,56 @@ def auto_contrast(image: NDArray) -> ImageDisplayContrast | None:
         min=float(lo), max=float(hi), gamma=auto_gamma(hist, float(lo), float(hi)), auto_gamma=True))
 
 
+def _crush_chunk_text(path: str | None) -> str | None:
+    """The text of the ``nornir_crush`` chunk of the PNG at *path*, or None when it has none.
+
+    Only the PNG header is read.
+    """
+    if not path or not path.lower().endswith(".png"):
+        return None
+    try:
+        with Image.open(path) as im:
+            text = im.info.get(_CRUSH_PNG_CHUNK)
+    except OSError:
+        logger.debug("Could not read PNG header of %s", path, exc_info=True)
+        return None
+    return None if text is None else str(text)
+
+
 def image_file_is_crushed(path: str | None) -> bool:
     """True when *path* is a noise-crushed (Quantized) PNG, which carries a ``nornir_crush`` chunk.
 
     Crushed images hold noise-step codes in the low part of the 8-bit range, so they look nearly black
     without a contrast stretch. Only the PNG header is read.
     """
-    if not path or not path.lower().endswith(".png"):
-        return False
+    return _crush_chunk_text(path) is not None
+
+
+def _crush_step(chunk_text: str) -> float | None:
+    """The ``step`` recorded in a ``nornir_crush`` chunk, or None when it has none."""
     try:
-        with Image.open(path) as im:
-            return _CRUSH_PNG_CHUNK in im.info
+        step = json.loads(chunk_text).get("step")
+        return None if step is None else float(step)
+    except (ValueError, TypeError, AttributeError):
+        return None
+
+
+def read_image_file_stamp(path: str | None) -> tuple[ImageFileStamp | None, bool]:
+    """The stamp of the image file at *path* and whether it is crushed, from one stat and one header read.
+
+    The stamp is None when the file cannot be read; a crushed PNG's stamp records its noise step,
+    so an image rewritten with another step (RC3 1506/1619's reimport) no longer matches.
+    """
+    if not path:
+        return None, False
+    try:
+        st = os.stat(path)
     except OSError:
-        logger.debug("Could not read PNG header of %s", path, exc_info=True)
-        return False
+        return None, False
+    chunk = _crush_chunk_text(path)
+    stamp = ImageFileStamp(mtime_ns=int(st.st_mtime_ns), size=int(st.st_size),
+                           crush_step=_crush_step(chunk) if chunk is not None else None)
+    return stamp, chunk is not None
 
 
 def is_identity_contrast(contrast: ImageDisplayContrast) -> bool:
@@ -228,11 +270,23 @@ def image_path_for_space(space: Space, settings: AppSettings) -> str | None:
 
 
 def saved_image_contrast(path: str | None, settings: AppSettings) -> ImageDisplayContrast | None:
-    """The contrast saved for the image at *path*, or None when it has none."""
+    """The contrast saved for the image at *path*, or None when it has none.
+
+    The file's stamp is not checked here (this runs on every draw): :func:`contrast_for_loaded_image`
+    replaces a stale entry when the image is loaded.
+    """
     if not path:
         return None
     saved = settings.ui.image_contrasts.get(contrast_key(path))
     return normalize_contrast(saved) if saved is not None else None
+
+
+def _store_image_contrast(path: str, contrast: ImageDisplayContrast, stamp: ImageFileStamp | None,
+                          settings: AppSettings) -> None:
+    """Save *contrast* for the image at *path* with the file's *stamp*."""
+    contrasts = dict(settings.ui.image_contrasts)
+    contrasts[contrast_key(path)] = SavedImageContrast(**contrast.model_dump(), stamp=stamp)
+    settings.ui.image_contrasts = contrasts
 
 
 @inject
@@ -262,9 +316,11 @@ def set_contrast_for_space(
         settings.ui.source_contrast = normalized
     path = image_path_for_space(space, settings)
     if path:
-        contrasts = dict(settings.ui.image_contrasts)
-        contrasts[contrast_key(path)] = normalized
-        settings.ui.image_contrasts = contrasts
+        # Reuse the stamp checked when the image was loaded, so a slider drag does not re-read the file.
+        existing = settings.ui.image_contrasts.get(contrast_key(path))
+        stamp = existing.stamp if existing is not None and existing.stamp is not None \
+            else read_image_file_stamp(path)[0]
+        _store_image_contrast(path, normalized, stamp, settings)
     return normalized
 
 
@@ -279,11 +335,19 @@ def contrast_for_loaded_image(
     The image's saved contrast when it has one. Otherwise Auto for a noise-crushed image, which
     looks nearly black without a stretch, and the identity for any other image, so a new image
     never shows the contrast of the pair opened before it (RC3 1025 showed 0325's).
+
+    A saved contrast counts only while the file's stamp (mtime, size and crush step) still matches:
+    a crushed image rewritten with another noise step (RC3 1506/1619's reimport) has new codes, and
+    the old min/max showed it too dark or too bright. An entry without a stamp is stale too.
+    A stale entry is replaced by the starting contrast with the new stamp, or dropped when that is
+    the identity.
     """
-    saved = saved_image_contrast(path, settings)
+    stamp, crushed = read_image_file_stamp(path)
+    entry = settings.ui.image_contrasts.get(contrast_key(path)) if path else None
+    saved = normalize_contrast(entry) if entry is not None and stamp is not None and entry.stamp == stamp else None
     if saved is not None:
         contrast = saved
-    elif image is not None and image_file_is_crushed(path):
+    elif image is not None and crushed:
         contrast = auto_contrast(image) or ImageDisplayContrast()
     else:
         contrast = ImageDisplayContrast()
@@ -291,10 +355,13 @@ def contrast_for_loaded_image(
         settings.ui.target_contrast = contrast
     else:
         settings.ui.source_contrast = contrast
-    if saved is None and path and not is_identity_contrast(contrast):
-        contrasts = dict(settings.ui.image_contrasts)
-        contrasts[contrast_key(path)] = contrast
-        settings.ui.image_contrasts = contrasts
+    if saved is None and path:
+        if not is_identity_contrast(contrast):
+            _store_image_contrast(path, contrast, stamp, settings)
+        elif entry is not None:
+            contrasts = dict(settings.ui.image_contrasts)
+            del contrasts[contrast_key(path)]
+            settings.ui.image_contrasts = contrasts
     return contrast
 
 

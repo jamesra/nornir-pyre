@@ -22,10 +22,11 @@ from pyre.image_contrast import (
     image_file_is_crushed,
     is_identity_contrast,
     normalize_contrast,
+    read_image_file_stamp,
     reset_contrast_for_space,
     set_contrast_for_space,
 )
-from pyre.settings.app import AppSettings, ImageDisplayContrast
+from pyre.settings.app import AppSettings, ImageDisplayContrast, SavedImageContrast
 from pyre.space import Space
 
 
@@ -237,6 +238,61 @@ class TestCrushedImageAutoContrast(unittest.TestCase):
         set_contrast_for_space(Space.Source, mine, settings)
         self._load(settings, self.crushed_path, self.plain_path)
         self.assertEqual(mine, settings.ui.source_contrast)
+        saved = settings.ui.image_contrasts[contrast_key(self.crushed_path)]
+        self.assertEqual(saved.stamp, read_image_file_stamp(self.crushed_path)[0])
+        assert saved.stamp is not None
+        self.assertEqual(saved.stamp.crush_step, 412.0)
+
+    def test_a_rewritten_crushed_image_gets_auto_for_its_new_codes(self) -> None:
+        """RC3 1506/1619: a reimport rewrote the PNG with another step, and the old min/max no longer fit."""
+        settings = AppSettings()
+        self._load(settings, self.crushed_path, self.plain_path)
+        mine = ImageDisplayContrast(min=5.0, max=50.0, gamma=1.0)
+        set_contrast_for_space(Space.Source, mine, settings)
+        old_stamp = settings.ui.image_contrasts[contrast_key(self.crushed_path)].stamp
+
+        self.codes = np.clip(self.codes.astype(np.int32) * 3, 0, 255).astype(np.uint8)
+        info = PngInfo()
+        info.add_text('nornir_crush', '{"bits": 8, "step": 137, "version": 1}')
+        Image.fromarray(self.codes).save(self.crushed_path, pnginfo=info)
+        st = os.stat(self.crushed_path)
+        os.utime(self.crushed_path, ns=(st.st_atime_ns, st.st_mtime_ns + 10_000_000_000))
+
+        self._load(settings, self.crushed_path, self.plain_path)
+        expected = auto_contrast(self.codes)
+        self.assertEqual(expected, settings.ui.source_contrast)
+        self.assertNotEqual(mine, settings.ui.source_contrast)
+        saved = settings.ui.image_contrasts[contrast_key(self.crushed_path)]
+        assert saved.stamp is not None
+        self.assertNotEqual(old_stamp, saved.stamp)
+        self.assertEqual(saved.stamp.crush_step, 137.0)
+        self.assertEqual(normalize_contrast(saved), expected)
+
+    def test_an_entry_without_a_stamp_is_stale(self) -> None:
+        """Contrasts saved by older Pyre have no stamp: the image starts again at its default, then is stamped."""
+        settings = AppSettings()
+        settings.ui.image_contrasts = {
+            contrast_key(self.crushed_path): SavedImageContrast(min=5.0, max=50.0, gamma=1.0),
+            contrast_key(self.plain_path): SavedImageContrast(min=20.0, max=180.0, gamma=1.2),
+        }
+        self._load(settings, self.crushed_path, self.plain_path)
+
+        self.assertEqual(auto_contrast(self.codes), settings.ui.source_contrast)
+        saved = settings.ui.image_contrasts[contrast_key(self.crushed_path)]
+        self.assertEqual(saved.stamp, read_image_file_stamp(self.crushed_path)[0])
+        self.assertTrue(is_identity_contrast(settings.ui.target_contrast))
+        self.assertNotIn(contrast_key(self.plain_path), settings.ui.image_contrasts)
+
+    def test_settings_round_trip_and_older_pyre_ignores_the_stamp(self) -> None:
+        settings = AppSettings()
+        self._load(settings, self.crushed_path, self.plain_path)
+        text = settings.model_dump_json()
+        again = AppSettings.model_validate_json(text)
+        self.assertEqual(settings.ui.image_contrasts, again.ui.image_contrasts)
+        # Older Pyre reads each entry as a plain ImageDisplayContrast; the extra field is ignored.
+        entry_json = again.ui.image_contrasts[contrast_key(self.crushed_path)].model_dump_json()
+        old = ImageDisplayContrast.model_validate_json(entry_json)
+        self.assertEqual(normalize_contrast(old), settings.ui.source_contrast)
 
     def test_the_key_ignores_case_and_relative_paths_on_windows(self) -> None:
         cwd = os.getcwd()

@@ -160,6 +160,25 @@ class ImageDisplayContrast(BaseModel):
     auto_gamma: bool = False
 
 
+class ImageFileStamp(BaseModel):
+    """What an image file was when its contrast was saved; a rewritten file no longer matches."""
+
+    mtime_ns: int
+    size: int
+    # The noise step in the PNG's nornir_crush chunk; None for an image that is not crushed.
+    crush_step: float | None = None
+
+
+class SavedImageContrast(ImageDisplayContrast):
+    """A contrast in ``UISettings.image_contrasts``, with the stamp of the file it was set for.
+
+    An entry without a stamp, or whose stamp no longer matches the file, is stale and ignored.
+    Older Pyre versions ignore the stamp field when they read the settings.
+    """
+
+    stamp: ImageFileStamp | None = None
+
+
 class UISettings(BaseModel):
     zoom_limits: FloatRange = FloatRange(min=0.00390625, max=16)  # Maximum and minimum zoom levels
     control_point_search_radius: float = 10.0  # Radius in pixels to search for control points
@@ -181,7 +200,8 @@ class UISettings(BaseModel):
     target_contrast: ImageDisplayContrast = ImageDisplayContrast()
     # Contrast per image file, keyed by pyre.image_contrast.contrast_key(path). An image keeps
     # its own contrast when other pairs are opened in between (James, 2026-11-20, "97) Yes").
-    image_contrasts: dict[str, ImageDisplayContrast] = {}
+    # Each entry carries the file's stamp; one that no longer matches is replaced on load.
+    image_contrasts: dict[str, SavedImageContrast] = {}
 
 
 class AppSettings(BaseModel):
