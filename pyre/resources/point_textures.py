@@ -5,6 +5,7 @@ import numpy as np
 import nornir_imageregistration
 import pyre
 import pyre.resource_paths
+from pyre.display_palette import colorblind_point_glyphs
 
 
 def _load_point_image(path: str) -> np.ndarray:
@@ -40,6 +41,7 @@ class PointTextures:
     __pointImage: int | None = None
     __selectedPointImage: int | None = None
     __point_array: int | None = None
+    __colorblind_point_array: int | None = None
     __pointGroup = None
     __selectedPointSpriteOn = None
     __selectedPointSpriteOff = None
@@ -68,6 +70,13 @@ class PointTextures:
         """
         assert self.__point_array is not None
         return self.__point_array
+
+    def point_array_for(self, colorblind: bool) -> int:
+        """The glyph texture array for the display mode: :attr:`PointArray`, or its colour-blind variant."""
+        if not colorblind:
+            return self.PointArray
+        assert self.__colorblind_point_array is not None
+        return self.__colorblind_point_array
 
     @property
     def SelectedPointSpriteOn(self) -> int:
@@ -98,6 +107,10 @@ class PointTextures:
 
             array_image = np.array([point_image, selected_image], dtype=np.uint8)
             cls.__point_array = pyre.gl_engine.create_rgba_texture_array(array_image)
+
+            colorblind_idle, colorblind_selected = colorblind_point_glyphs(point_image, selected_image)
+            colorblind_array = np.array([colorblind_idle, colorblind_selected], dtype=np.uint8)
+            cls.__colorblind_point_array = pyre.gl_engine.create_rgba_texture_array(colorblind_array)
 
             cls.__initialized = True
 

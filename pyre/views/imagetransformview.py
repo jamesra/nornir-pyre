@@ -7,6 +7,8 @@ Created on Oct 19, 2012
 from typing import Callable
 import warnings
 
+from dependency_injector.wiring import Provide
+
 import OpenGL.GL as gl
 import numpy as np
 # from imageop import scale
@@ -21,6 +23,8 @@ from nornir_imageregistration import cp
 import nornir_imageregistration.transforms.base
 import nornir_imageregistration.transforms.triangulation
 import pyre
+from pyre.container import IContainer
+from pyre.display_palette import colorblind_display_enabled, mesh_line_color
 from pyre.gl_engine import DynamicVAO, GLBuffer, GLIndexBuffer
 import pyre.gl_engine.shaders as shaders
 from pyre.space import Space
@@ -31,6 +35,7 @@ from pyre.controllers.transformcontroller import TransformController
 from pyre.controllers.transform_display import TileRefreshHint
 from pyre.interfaces.viewtype import ViewType
 from pyre.perf_debug import timed
+from pyre.settings.app import AppSettings
 import pyre.image_contrast as image_contrast
 
 _LAZY_TILE_MESH_BUDGET = 8
@@ -58,6 +63,7 @@ class ImageTransformView(IImageTransformView):
     Debug: bool
     _gl_initialized: bool = False
     _tile_render_data: RenderDataMap
+    _settings: AppSettings = Provide[IContainer.settings]  # type: ignore[assignment]
     _built_mesh_tiles: set[tuple[int, int]]
     _lazy_mesh_pending_repaint: bool
     _eager_tile_meshes: bool
@@ -558,7 +564,8 @@ class ImageTransformView(IImageTransformView):
             triangles = self.transform.target_space_trianglulation
 
         if verts is not None and triangles is not None:
-            pyre.views.DrawTriangles(verts, triangles, view_proj)
+            color = mesh_line_color(colorblind_display_enabled(self._settings))
+            pyre.views.DrawTriangles(verts, triangles, view_proj, color=color)
 
     @classmethod
     def _create_tile_globjects(cls) -> TileGLObjects:

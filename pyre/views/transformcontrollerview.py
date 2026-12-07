@@ -13,6 +13,8 @@ from nornir_imageregistration import ITransform
 import pyre
 from pyre.observable import ObservableSet, ObservedAction
 from pyre.container import IContainer
+from pyre.display_palette import colorblind_display_enabled
+from pyre.settings.app import AppSettings
 from pyre.controllers import TransformController
 from pyre.space import Space
 from pyre.views.pointview import PointView
@@ -104,6 +106,7 @@ class TransformControllerView:
     _transformglbuffer_manager: pyre.interfaces.managers.ITransformControllerGLBufferManager = Provide[  # type: ignore[attr-defined]
         IContainer.transform_gl_buffer_manager]
     _gl_context_manager: pyre.interfaces.managers.IGLContextManager = Provide[IContainer.glcontext_manager]  # type: ignore[attr-defined]
+    _settings: AppSettings = Provide[IContainer.settings]  # type: ignore[assignment]
 
     _initialized: bool = False
 
@@ -345,6 +348,9 @@ class TransformControllerView:
         n_buffer = len(self._controlpoint_view.points)
         if n_buffer != n_controller:
             self._controlpoint_view.points = self._transform_controller.points  # type: ignore[union-attr]
+
+        self._controlpoint_view.texture = pyre.resources.pointtextures.point_array_for(
+            colorblind_display_enabled(self._settings))
 
         if display_point_rows is not None:
             self._controlpoint_view.points = display_point_rows

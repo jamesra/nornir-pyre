@@ -200,6 +200,13 @@ class TransformsSettingsDialog(QDialog):
             "Show mesh/grid triangulation lines and control point glyphs "
             "on the Source and Target image panels.")
 
+        self._colorblind_display = QCheckBox(page)
+        self._colorblind_display.setChecked(bool(self._settings.ui.colorblind_display))
+        self._colorblind_display.setToolTip(
+            "Draw control points white with a black outline (selected: black with a white outline) "
+            "and mesh lines white, so they stand out from the magenta and green images "
+            "with red-green or blue-yellow colour blindness.")
+
         self._open_mesh_as = QComboBox(page)
         self._open_mesh_as.addItem("Mesh", "mesh")
         self._open_mesh_as.addItem("RBF", "rbf")
@@ -226,6 +233,7 @@ class TransformsSettingsDialog(QDialog):
         form.addRow("Angle step (degrees)", self._point_angle_step)
         form.addRow("Estimate angle", self._point_estimate_angle)
         form.addRow("Show mesh lines", self._show_mesh_lines)
+        form.addRow("Colour-blind display", self._colorblind_display)
         return page
 
     def _build_debug_tab(self, ui: UISettings) -> QWidget:
@@ -282,6 +290,7 @@ class TransformsSettingsDialog(QDialog):
 
         self._settings.ui.show_control_point_ids = self._show_control_point_ids.isChecked()
         self._settings.ui.show_mesh_lines = self._show_mesh_lines.isChecked()
+        self._settings.ui.colorblind_display = self._colorblind_display.isChecked()
         self._settings.stos.open_mesh_transforms_as = str(self._open_mesh_as.currentData())
         self._settings.stos.composite_point_drag_space = str(self._composite_drag_space.currentData())
 

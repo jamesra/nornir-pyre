@@ -167,6 +167,10 @@ class UISettings(BaseModel):
     # windows. A debug aid for confirming which point is which without hover-guessing.
     show_control_point_ids: bool = False
     show_mesh_lines: bool = False
+    # Colour-blind display: white/black control point glyphs and white mesh lines instead of
+    # yellow, which reads like the green target under deuteranopia and protanopia.
+    # Off by default; see pyre.display_palette.
+    colorblind_display: bool = False
     image_search_paths: list[str] = []  # field(default_factory=list)  # Paths to search for images
     replacement_paths: dict[
         str, str] = {}  # field(default_factory=dict)  # Paths to try replacing when searching for files

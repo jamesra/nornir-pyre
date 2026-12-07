@@ -10,6 +10,7 @@
         "control_point_search_radius": 10.0,
         "show_control_point_ids": false,
         "show_mesh_lines": false,
+        "colorblind_display": false,
         "image_search_paths": [],
         "replacement_paths": {},
         "stos_browser_folder": null,

@@ -18,6 +18,7 @@ import numpy
 from numpy.typing import NDArray
 import scipy.spatial
 
+from pyre.display_palette import MESH_LINE_COLOR_DEFAULT
 from pyre.gl_engine.helpers import raise_on_error
 
 
@@ -61,8 +62,9 @@ def LineIndicesFromTri(T: scipy.spatial.Delaunay) -> list[int]:
     return line_indices
 
 
-def DrawTriangles(verts, Triangles: scipy.spatial.Delaunay, view_proj=None):
-    """Draw mesh triangulation edges using the ColorShader (Core profile)."""
+def DrawTriangles(verts, Triangles: scipy.spatial.Delaunay, view_proj=None,
+                  color: tuple[float, float, float, float] = MESH_LINE_COLOR_DEFAULT):
+    """Draw mesh triangulation edges in ``color`` (RGBA, 0-1) using the ColorShader (Core profile)."""
     line_indices = LineIndicesFromTri(Triangles)
     if len(line_indices) == 0:
         return
@@ -96,7 +98,7 @@ def DrawTriangles(verts, Triangles: scipy.spatial.Delaunay, view_proj=None):
             model_view_proj_matrix=mvp_np,
             vertex_array_object=vao,
             tween=0.0,
-            color=(1.0, 1.0, 0.0, 1.0),
+            color=color,
             mode=gl.GL_LINES,
         )
     finally:
