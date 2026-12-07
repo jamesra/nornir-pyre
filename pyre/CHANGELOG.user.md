@@ -13,8 +13,12 @@ Notes for whoever updates this file. Comments like this one are not shown in Pyr
 Curated notes for **end users** of the Windows installer (not a full developer git log).
 Pyre shows new sections once after each upgrade (**Help → What's New** shows them anytime).
 
-## 1.8.17 — not yet released
+## 1.8.18 — not yet released
 
+## 1.8.17 — 2026-12-07
+
+- **Fix: review mode works through review.codepharm.net.** Pyre now identifies itself to the review site, so **Open in Pyre** and **File → Submit to Review** no longer fail with a 403 error.
+<!-- 2026-12-07: Cloudflare blocked Python's default User-Agent (403/1010). nornir-pyre ba11d92 sends User-Agent Pyre/<version>; pyre.spec now bundles pyre's dist-info (copy_metadata) so the frozen app knows its version. -->
 - **New: colour-blind display for control points.** Turn on **Registration → Transform Settings → Point / Mesh → Colour-blind display** to draw control points white with a black outline (selected points black with a white outline) and mesh lines white. The usual yellow points look almost the same as the green target image to people with red-green colour blindness. Off by default; nothing changes unless you turn it on.
 <!-- 2026-12-07, Docs RC finding via colorblind_check.py on the pyre-correction screenshot: yellow ring vs green target, deutan 21.5 / protan 6.0 RGB distance (composited glyph). White ring: 200.7 / 255.2, tritan 132.5; black outline >= 238 on both channels. UISettings.colorblind_display, pyre/display_palette.py. -->
 - **Ctrl+Y redoes; Tab is in Help.** **Ctrl+Y** now redoes an undone step, as in most programs (**Ctrl+X** still works). **Help → Mouse and Keyboard Controls** now lists **Tab**, which cycles the view mode in the window.

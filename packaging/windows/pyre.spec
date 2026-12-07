@@ -6,7 +6,7 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-from PyInstaller.utils.hooks import collect_all, collect_data_files, collect_submodules
+from PyInstaller.utils.hooks import collect_all, collect_data_files, collect_submodules, copy_metadata
 
 spec_dir = Path(SPECPATH)
 pyre_root = spec_dir.parent.parent
@@ -53,6 +53,9 @@ hiddenimports += collect_submodules("dependency_injector")
 
 datas = collect_data_files("pyre", includes=["resources/*.png"])
 datas += collect_data_files("matplotlib")
+# pyre.__version__ reads importlib.metadata; without pyre's dist-info the frozen app reports "?"
+# (About, window title, review mode's User-Agent Pyre/<version>).
+datas += copy_metadata("pyre")
 readme_path = pyre_root / "README.rst"
 if readme_path.is_file():
     datas.append((str(readme_path), "."))
