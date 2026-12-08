@@ -76,3 +76,4 @@ jobs:
         tests/test_save_warped_image.py
         tests/test_rigid_stos_load.py
         tests/test_rotate_translate_warped_image.py
+        tests/test_keys_before_mouse_move.py

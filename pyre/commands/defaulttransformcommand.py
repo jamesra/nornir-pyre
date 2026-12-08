@@ -232,13 +232,26 @@ class DefaultTransformCommand(NavigationCommandBase):
 
         return new_command
 
+    def _last_mouse_point_pair(self) -> PointPair:
+        """Return the last mouse position in both spaces for a keyboard event.
+
+        A space with no recorded position (no mouse move over a panel yet) gets a NaN point:
+        hit tests treat it as hovering nothing (``ControlPointMap.find_nearest_within``), so
+        keys that act on the selection or the view still work before the first mouse move.
+        """
+        positions: dict[Space, np.ndarray] = {}
+        for space in (Space.Source, Space.Target):
+            if self._mouse_position_history.get_position(space) is None:
+                positions[space] = np.full(2, np.nan)
+            else:
+                positions[space] = self._mouse_position_history[space]
+        return PointPair(source=positions[Space.Source], target=positions[Space.Target])
+
     def on_key_down(self, event):
         if event.key() == Qt.Key.Key_Space and not event.isAutoRepeat():
             # A physical press starts a hold; its auto-repeats register each point once.
             self._transform_controller.space_hold.begin()
-        # Update the mouse position history
-        point_pair = PointPair(source=self._mouse_position_history[Space.Source],
-                               target=self._mouse_position_history[Space.Target])
+        point_pair = self._last_mouse_point_pair()
         selection_event_data = self._build_selection_event(
             source=InputSource.Keyboard,
             input_event=InputEvent.Press,
@@ -257,9 +270,7 @@ class DefaultTransformCommand(NavigationCommandBase):
         if event.key() == Qt.Key.Key_Space and not event.isAutoRepeat():
             self._transform_controller.space_hold.end()
 
-        # Update the mouse position history
-        point_pair = PointPair(source=self._mouse_position_history[Space.Source],
-                               target=self._mouse_position_history[Space.Target])
+        point_pair = self._last_mouse_point_pair()
         selection_event_data = self._build_selection_event(
             source=InputSource.Keyboard,
             input_event=InputEvent.Release,
