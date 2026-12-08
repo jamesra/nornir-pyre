@@ -7,6 +7,7 @@ from enum import Enum
 import os
 import re
 import stat
+from xml.etree import ElementTree
 
 MANUAL_SUBDIR = "Manual"
 AUTOMATIC_SUBDIR = "Automatic"
@@ -381,6 +382,7 @@ def scan_stos_browser_rows(folder: str, mode: BrowseMode = BrowseMode.stos_group
 
 
 VOLUME_DATA_FILENAME = "VolumeData.xml"
+VOLUME_ROOT_TAG = "Volume"
 
 
 @dataclass(frozen=True)
@@ -396,8 +398,23 @@ def _normalized_path(path: str) -> str:
     return os.path.normcase(os.path.abspath(path))
 
 
+def _volume_data_root_tag(xml_path: str) -> str | None:
+    """Return the root element tag of the ``VolumeData.xml`` at *xml_path*, or None if absent or unreadable."""
+    try:
+        with open(xml_path, "rb") as handle:
+            for _, element in ElementTree.iterparse(handle, events=("start",)):
+                return element.tag
+    except (OSError, ElementTree.ParseError):
+        return None
+    return None
+
+
 def find_volume_root(file_path: str) -> str | None:
-    """Return the nearest ancestor directory of *file_path* holding ``VolumeData.xml``.
+    """Return the nearest ancestor directory of *file_path* whose ``VolumeData.xml`` root is ``Volume``.
+
+    Every level of a Nornir volume (block, section, channel, StosGroup...) has its own
+    ``VolumeData.xml``; only the volume's top folder has a ``<Volume>`` root element. This
+    matches buildmanager's ``metadata.shadow_write.find_volume_root``.
 
     The search starts at the directory containing *file_path* (which need not exist yet,
     e.g. a save destination) and walks up to the filesystem root. Returns the normalized
@@ -407,7 +424,7 @@ def find_volume_root(file_path: str) -> str | None:
         return None
     directory = os.path.dirname(_normalized_path(file_path))
     while True:
-        if os.path.isfile(os.path.join(directory, VOLUME_DATA_FILENAME)):
+        if _volume_data_root_tag(os.path.join(directory, VOLUME_DATA_FILENAME)) == VOLUME_ROOT_TAG:
             return directory
         parent = os.path.dirname(directory)
         if parent == directory:

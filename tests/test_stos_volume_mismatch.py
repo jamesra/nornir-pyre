@@ -53,6 +53,24 @@ class TestStosVolumeMismatch(unittest.TestCase):
         nested = _make_volume(os.path.join(self.rc1, "TEM", "Nested"))
         self.assertEqual(find_volume_root(os.path.join(nested, "x.stos")), _norm(nested))
 
+    def test_find_volume_root_skips_block_and_stos_group_metadata(self) -> None:
+        # Docs walk 2026-12-08: every level has a VolumeData.xml, so Ctrl+S into
+        # <volume>/TEM/Grid32/Manual found TEM/Grid32 as the "volume" and always warned.
+        for level, tag in ((("TEM",), "Block"), (("TEM", "Brute32"), "StosGroup"),
+                           (("TEM", "0122"), "Section"), (("TEM", "0123"), "Section")):
+            folder = os.path.join(self.rc1, *level)
+            os.makedirs(folder, exist_ok=True)
+            with open(os.path.join(folder, VOLUME_DATA_FILENAME), "w", encoding="utf-8") as handle:
+                handle.write(f'<{tag} Name="{level[-1]}">\n  <Child />\n</{tag}>')
+        self.assertEqual(find_volume_root(self.destination), _norm(self.rc1))
+        self.assertIsNone(stos_volume_mismatch(self.destination, [self.rc1_control, self.rc1_mapped]))
+
+    def test_find_volume_root_ignores_unreadable_metadata(self) -> None:
+        broken = os.path.join(self.no_volume, VOLUME_DATA_FILENAME)
+        with open(broken, "w", encoding="utf-8") as handle:
+            handle.write("<Volume")
+        self.assertIsNone(find_volume_root(os.path.join(self.no_volume, "a.png")))
+
     def test_find_volume_root_accepts_unnormalized_paths(self) -> None:
         messy = os.path.join(self.rc1, "TEM", "..", "TEM", "Brute32", "a.stos")
         self.assertEqual(find_volume_root(messy), _norm(self.rc1))
