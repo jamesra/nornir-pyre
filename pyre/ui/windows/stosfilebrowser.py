@@ -119,8 +119,12 @@ class StosBrowserMouseNavigationFilter(QObject):
         return False
 
 
-class StosBrowserListDeleteFilter(QObject):
-    """Intercept Delete on the table widget so the main window need not hold focus."""
+class StosBrowserListKeyFilter(QObject):
+    """Intercept Delete and Page Up / Page Down on the table widget.
+
+    QTableWidget handles Page Up / Page Down itself (it moves the selection a visible page),
+    so the window's keyPressEvent never saw them and the README's one-row step did not happen.
+    """
 
     _browser: StosFileBrowserWindow
 
@@ -134,10 +138,16 @@ class StosBrowserListDeleteFilter(QObject):
             return False
         if not isinstance(event, QKeyEvent):
             return False
-        if event.key() != Qt.Key.Key_Delete:
-            return False
-        self._browser._delete_automatic_at_index(self._browser._current_index)
-        return True
+        if event.key() == Qt.Key.Key_Delete:
+            self._browser._delete_automatic_at_index(self._browser._current_index)
+            return True
+        if event.key() == Qt.Key.Key_PageDown:
+            self._browser.navigate_next()
+            return True
+        if event.key() == Qt.Key.Key_PageUp:
+            self._browser.navigate_previous()
+            return True
+        return False
 
 
 _BROWSER_MIN_LAYOUT_WIDTH = 180
@@ -172,7 +182,7 @@ class StosFileBrowserWindow(QMainWindow):
     _settings: AppSettings
     _nav_shortcuts: list[QShortcut]
     _mouse_nav_filter: StosBrowserMouseNavigationFilter | None
-    _list_delete_filter: StosBrowserListDeleteFilter | None
+    _list_key_filter: StosBrowserListKeyFilter | None
     _file_source_selector: StosFileSourceSelector
     _quality_histogram: StosQualityHistogramWidget
     _quality_cache: QualityCache
@@ -221,7 +231,7 @@ class StosFileBrowserWindow(QMainWindow):
         self._folder = None
         self._nav_shortcuts = []
         self._mouse_nav_filter = None
-        self._list_delete_filter = None
+        self._list_key_filter = None
         self._load_generation = 0
         self._score_generation = 0
         self._score_future = None
@@ -305,8 +315,8 @@ class StosFileBrowserWindow(QMainWindow):
         self._list_widget.itemSelectionChanged.connect(self._on_table_selection_changed)
         self._list_widget.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self._list_widget.customContextMenuRequested.connect(self._on_context_menu)
-        self._list_delete_filter = StosBrowserListDeleteFilter(self)
-        self._list_widget.installEventFilter(self._list_delete_filter)
+        self._list_key_filter = StosBrowserListKeyFilter(self)
+        self._list_widget.installEventFilter(self._list_key_filter)
         layout.addWidget(self._list_widget)
 
         self._quality_histogram = StosQualityHistogramWidget(self)
