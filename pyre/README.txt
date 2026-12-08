@@ -70,3 +70,19 @@ Files and help:
     * Ctrl+O: Open a STOS file
     * Ctrl+S: Save the STOS file
     * F1: Show this help
+
+Stos Directory window
+---------------------
+
+Stepping through the transform list (anywhere in Pyre, while the Stos Directory window has a folder loaded):
+    * +: Load the previous transform (one row up)
+    * - or =: Load the next transform (one row down)
+    * Shift++: Ten rows up (numeric keypad +; on the main keyboard + already needs Shift, so Shift+= steps one row up)
+    * Shift+-: Ten rows down (main keyboard or numeric keypad)
+    * Mouse back / forward buttons: Load the previous / next transform
+
+While the Stos Directory window has focus:
+    * Page Up / Page Down: Load the previous / next transform
+    * Enter or double-click: Load the selected transform
+    * Delete: Delete the selected row's automatic STOS file after confirmation (No is the default; the Manual override is never deleted)
+    * F5: Re-scan the folder (Refresh)

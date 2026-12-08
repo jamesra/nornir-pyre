@@ -12,7 +12,7 @@
 - When the selected source cannot resolve a path, load falls back to Auto (manual preferred).
 - Right-click offers Open Input Transform (``Automatic/``) vs Open Manual Override, and copy the resolved
   file path to the clipboard.
-- Delete removes only the automatic ``*.stos`` file after Yes/Enter confirmation; never Manual/.
+- Delete removes only the automatic ``*.stos`` file after Yes confirmation (No is the default); never Manual/.
 - Opening a folder named ``Manual`` prompts to use the parent STOS group instead; flat
   browse mode avoids nested ``Manual/Manual`` behavior.
 - Page Up / Page Down navigate while this window has focus.
@@ -1282,14 +1282,21 @@ class StosFileBrowserWindow(QMainWindow):
         )
         if self._row_has_manual(row):
             message += "\n\nThe manual override will not be deleted."
-        reply = QMessageBox.question(
-            self,
+        box = self._delete_automatic_message_box(message)
+        return box.exec() == QMessageBox.StandardButton.Yes
+
+    def _delete_automatic_message_box(self, message: str) -> QMessageBox:
+        """The delete confirmation; No is the default and the Escape button, so a stray Delete + Enter keeps the file."""
+        box = QMessageBox(
+            QMessageBox.Icon.Question,
             "Delete automatic STOS",
             message,
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.Yes,
+            self,
         )
-        return reply == QMessageBox.StandardButton.Yes
+        box.setDefaultButton(QMessageBox.StandardButton.No)
+        box.setEscapeButton(QMessageBox.StandardButton.No)
+        return box
 
     def _delete_automatic_at_index(self, index: int) -> None:
         """Delete the automatic STOS file for the row at *index* after confirmation."""

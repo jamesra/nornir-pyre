@@ -10,7 +10,7 @@ from unittest.mock import MagicMock
 
 from PyQt6.QtCore import Qt, QPointF
 from PyQt6.QtGui import QMouseEvent
-from PyQt6.QtWidgets import QAbstractItemView, QApplication
+from PyQt6.QtWidgets import QAbstractItemView, QApplication, QMessageBox
 
 from pyre.qt_eventmanager import init_main_thread_dispatcher
 from pyre.settings.app import AppSettings
@@ -120,6 +120,14 @@ class TestStosFileBrowserNavigation(unittest.TestCase):
 
         self.assertFalse(handled)
         browser._load_stos_at_index.assert_not_called()
+
+    def test_delete_automatic_confirm_defaults_to_no(self) -> None:
+        """A stray Delete + Enter (or Escape) must not delete the automatic STOS file."""
+        browser = StosFileBrowserWindow(parent=None, settings=AppSettings())
+        box = browser._delete_automatic_message_box("Delete?")
+        no_button = box.button(QMessageBox.StandardButton.No)
+        self.assertIs(box.defaultButton(), no_button)
+        self.assertIs(box.escapeButton(), no_button)
 
     def test_refresh_button_disabled_until_folder_applied(self) -> None:
         browser = StosFileBrowserWindow(parent=None, settings=AppSettings())
