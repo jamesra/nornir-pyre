@@ -50,6 +50,18 @@ def _basename_sort_key(name: str) -> tuple:
     return 1, 0, 0, lowered
 
 
+def section_pair_for_basename(name: str) -> tuple[int, int] | None:
+    """Return the (mapped, control) section numbers that start a STOS file name, or None.
+
+    Buildmanager names pair files ``<mapped>-<control>_ctrl-<channel>_<filter>_map-...``; the
+    filters differ between a StosGroup's output and its ``Automatic/`` input (e.g. Leveled vs Blob).
+    """
+    match = _SECTION_PAIR_RE.search(name.lower())
+    if match is None:
+        return None
+    return int(match.group(1)), int(match.group(2))
+
+
 def is_manual_input_directory(path: str) -> bool:
     """True when *path* is a directory whose basename is ``Manual``."""
     if not path or not os.path.isdir(path):
@@ -89,9 +101,21 @@ def path_to_manual_transform(stos_group_folder: str, basename: str) -> str | Non
 
 
 def path_to_input_transform(stos_group_folder: str, basename: str) -> str | None:
-    """Return the Automatic/ input transform path when the file exists."""
+    """Return the Automatic/ input transform for *basename*'s section pair when one exists.
+
+    Prefers ``Automatic/<basename>``; otherwise the Automatic/ file with the same section pair,
+    because the refine's start pose is written there under another filter name (``_Blob_``).
+    """
     input_path = os.path.join(automatic_directory(stos_group_folder), basename)
-    return input_path if os.path.isfile(input_path) else None
+    if os.path.isfile(input_path):
+        return input_path
+    pair = section_pair_for_basename(basename)
+    if pair is None:
+        return None
+    for listed_path, _ in sorted(_list_stos_files(automatic_directory(stos_group_folder))):
+        if section_pair_for_basename(os.path.basename(listed_path)) == pair:
+            return listed_path
+    return None
 
 
 def resolve_default_load_path(auto_path: str | None, manual_path: str | None) -> str | None:
@@ -355,6 +379,43 @@ def _upsert_browser_row(
     by_name[basename] = row
 
 
+def _attach_automatic_inputs(
+        by_name: dict[str, StosBrowserRow],
+        automatic_files: list[tuple[str, float]],
+) -> None:
+    """Attach each ``Automatic/`` STOS to the output / Manual rows of the same section pair.
+
+    The refine writes its start pose to ``Automatic/`` under another filter name (``_Blob_``
+    where the output is ``_Leveled_``), so a file-name merge gave two rows per pair. A
+    same-named file wins; a pair with no output or Manual row gets an input-only row.
+    """
+    rows_by_pair: dict[tuple[int, int], list[str]] = {}
+    for basename in by_name:
+        pair = section_pair_for_basename(basename)
+        if pair is not None:
+            rows_by_pair.setdefault(pair, []).append(basename)
+
+    by_pair_match: list[tuple[str, float]] = []
+    for listed in sorted(automatic_files):
+        basename = os.path.basename(listed[0])
+        if basename in by_name:
+            _upsert_browser_row(by_name, basename, input_file=listed)
+        else:
+            by_pair_match.append(listed)
+
+    for listed in by_pair_match:
+        basename = os.path.basename(listed[0])
+        pair = section_pair_for_basename(basename)
+        targets = [name for name in rows_by_pair.get(pair, []) if by_name[name].input_path is None] \
+            if pair is not None else []
+        if not targets:
+            if pair is None or pair not in rows_by_pair:
+                _upsert_browser_row(by_name, basename, input_file=listed)
+            continue
+        for name in targets:
+            _upsert_browser_row(by_name, name, input_file=listed)
+
+
 def scan_stos_browser_rows(folder: str, mode: BrowseMode = BrowseMode.stos_group) -> list[StosBrowserRow]:
     """Build browser rows for *folder* according to *mode*.
 
@@ -371,10 +432,9 @@ def scan_stos_browser_rows(folder: str, mode: BrowseMode = BrowseMode.stos_group
         by_name: dict[str, StosBrowserRow] = {}
         for listed in _list_stos_files(folder):
             _upsert_browser_row(by_name, os.path.basename(listed[0]), auto=listed)
-        for listed in _list_stos_files(automatic_directory(folder)):
-            _upsert_browser_row(by_name, os.path.basename(listed[0]), input_file=listed)
         for listed in _list_stos_files(manual_directory(folder)):
             _upsert_browser_row(by_name, os.path.basename(listed[0]), manual=listed)
+        _attach_automatic_inputs(by_name, _list_stos_files(automatic_directory(folder)))
         rows = list(by_name.values())
 
     rows.sort(key=lambda row: row.sort_key)

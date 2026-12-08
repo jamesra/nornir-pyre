@@ -264,6 +264,41 @@ class TestScanStosBrowserRows(unittest.TestCase):
                 output,
             )
 
+    def test_group_mode_matches_blob_input_by_section_pair(self) -> None:
+        # Docs walk 2026-12-08: Grid32 outputs are _Leveled_, the refine start poses in
+        # Automatic/ are _Blob_; merging by file name gave two rows per pair.
+        with tempfile.TemporaryDirectory() as tmp:
+            output = os.path.join(tmp, "694-693_ctrl-TEM_Leveled_map-TEM_Leveled.stos")
+            unrefined = os.path.join(tmp, "694-693_ctrl-TEM_Leveled_map-TEM_Leveled.unrefined.stos")
+            manual_only = os.path.join(tmp, "Manual", "696-695_ctrl-TEM_Leveled_map-TEM_Leveled.stos")
+            blob_694 = os.path.join(tmp, "Automatic", "694-693_ctrl-TEM_Blob_map-TEM_Blob.stos")
+            blob_696 = os.path.join(tmp, "Automatic", "696-695_ctrl-TEM_Blob_map-TEM_Blob.stos")
+            blob_input_only = os.path.join(tmp, "Automatic", "695-694_ctrl-TEM_Blob_map-TEM_Blob.stos")
+            for path in (output, unrefined, manual_only, blob_694, blob_696, blob_input_only):
+                self._touch(path)
+            rows = scan_stos_browser_rows(tmp, BrowseMode.stos_group)
+            by_name = {row.basename: row for row in rows}
+            self.assertEqual(set(by_name), {
+                os.path.basename(output), os.path.basename(unrefined),
+                os.path.basename(manual_only), os.path.basename(blob_input_only)})
+            self.assertEqual(by_name[os.path.basename(output)].input_path, blob_694)
+            self.assertEqual(by_name[os.path.basename(unrefined)].input_path, blob_694)
+            self.assertEqual(by_name[os.path.basename(manual_only)].input_path, blob_696)
+            self.assertEqual(by_name[os.path.basename(blob_input_only)].input_path, blob_input_only)
+            self.assertEqual(
+                path_to_input_transform(tmp, os.path.basename(output)), blob_694)
+
+    def test_group_mode_same_name_input_wins_over_pair_match(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            output = os.path.join(tmp, "10-11_ctrl-TEM_Leveled_map-TEM_Leveled.stos")
+            same_name = os.path.join(tmp, "Automatic", os.path.basename(output))
+            blob = os.path.join(tmp, "Automatic", "10-11_ctrl-TEM_Blob_map-TEM_Blob.stos")
+            for path in (output, same_name, blob):
+                self._touch(path)
+            rows = scan_stos_browser_rows(tmp, BrowseMode.stos_group)
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(rows[0].input_path, same_name)
+
     def test_group_mode_input_only_entry(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             automatic = os.path.join(tmp, "Automatic", "05-06.stos")
