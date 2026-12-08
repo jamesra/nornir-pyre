@@ -15,6 +15,13 @@ Pyre shows new sections once after each upgrade (**Help → What's New** shows t
 
 ## 1.8.19 — not yet released
 
+- **What's New no longer blocks Pyre.** The window that shows these notes after an upgrade (and **Help → What's New**) now stays open beside Pyre while you work; close it when you are done. It still appears once per new version.
+- **Fix: keys work before you move the mouse.** Right after Pyre opens, **Tab**, **Space**, **Delete**, **W/A/S/D** and the other STOS window keys did nothing until the mouse had moved over a window. They work at once now.
+- **Fix: Page Up / Page Down in the Stos Directory step one transform.** In the transform table they jumped a whole page of rows; they now load the previous or next transform, as **Help → Mouse and Keyboard Controls** says.
+- **Fix: one row per section pair in the Stos Directory.** In Grid32 and Grid16 folders each pair showed twice, once for the refine's start pose in `Automatic/` (a `_Blob_` file), which could not be opened with **File Source → Auto** and stopped one-row stepping. That start pose is now the pair's **Input** (choose **File Source → Input**, or right-click → **Open Input Transform**). A start pose whose pair has no other file still gets its own row.
+- **Fix: no false "Save STOS to another volume?" warning.** Saving with **Ctrl+S** into a volume's `Manual` folder asked this every time, even when the images were in the same volume. Pyre now finds the volume's top folder correctly and warns only when the images really are in another volume.
+<!-- 2026-12-08, Docs RC walk on a prod-1.7.43 RC2_4Square volume (sections 691, 693-696). find_volume_root needs VolumeData.xml root <Volume> (buildmanager shadow_write.find_volume_root); Automatic/ files attach to rows by section pair (_attach_automatic_inputs); QTableWidget ate PageUp/Down before the window's keyPressEvent (StosBrowserListKeyFilter); NaN mouse point for spaces with no recorded position (_last_mouse_point_pair). -->
+
 ## 1.8.18 — 2026-12-07
 
 - **Fix: rebuilt images no longer open too dark or too bright.** Pyre remembers each image's contrast, but when a noise-crushed (Quantized) image was rebuilt at the same path with a different noise step, Pyre showed the new image with the old contrast. Pyre now notices that the file changed and starts that image at Auto again. After this update every image opens once with a fresh Auto contrast (identity for images that are not crushed), so contrasts you set by hand earlier need setting again.

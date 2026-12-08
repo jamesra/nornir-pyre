@@ -108,8 +108,35 @@ class TestWhatsNewStartup(unittest.TestCase):
             shown = maybe_show_whats_new_after_upgrade(None, settings)
         self.assertTrue(shown)
         dialog_cls.assert_called_once()
+        # Non-modal (Docs walk 2026-12-08: the modal dialog blocked Pyre until closed).
+        dialog_cls.return_value.exec.assert_not_called()
+        dialog_cls.return_value.setModal.assert_called_once_with(False)
+        dialog_cls.return_value.show.assert_called_once()
         self.assertEqual(settings.last_shown_changelog_version, "1.8.3")
         save.assert_called_once()
+
+    def test_startup_dialog_is_shown_without_blocking(self) -> None:
+        import sys
+
+        from PyQt6.QtWidgets import QApplication
+
+        from pyre.ui import whats_new
+
+        app = QApplication.instance() or QApplication(sys.argv)
+        settings = AppSettings(last_shown_changelog_version="1.8.2")
+        with patch("pyre.ui.whats_new.package_version", return_value="1.8.3"), \
+                patch("pyre.ui.whats_new.save_app_settings"), \
+                patch("pyre.ui.whats_new.read_changelog_text", return_value=_SAMPLE):
+            # Returns while the dialog is still open: exec() would not return until it closed.
+            shown = whats_new.maybe_show_whats_new_after_upgrade(None, settings)
+        self.assertTrue(shown)
+        self.assertEqual(len(whats_new._open_dialogs), 1)
+        dialog = next(iter(whats_new._open_dialogs))
+        self.assertTrue(dialog.isVisible())
+        self.assertFalse(dialog.isModal())
+        dialog.close()
+        app.processEvents()
+        self.assertEqual(len(whats_new._open_dialogs), 0)
 
 
 if __name__ == "__main__":

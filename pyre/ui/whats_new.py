@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 
+from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import QWidget
 
 from pyre.settings.app import AppSettings
@@ -19,6 +20,20 @@ from pyre.user_changelog import (
 )
 
 logger = logging.getLogger(__name__)
+
+# Open non-modal dialogs; a parentless one would otherwise be garbage-collected and vanish.
+_open_dialogs: set[WhatsNewDialog] = set()
+
+
+def _open_dialog(parent: QWidget | None, markdown: str) -> WhatsNewDialog:
+    """Show What's New without blocking: the user can keep working while it is open."""
+    dialog = WhatsNewDialog(parent, markdown)
+    dialog.setModal(False)
+    dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+    _open_dialogs.add(dialog)
+    dialog.finished.connect(lambda _result, d=dialog: _open_dialogs.discard(d))
+    dialog.show()
+    return dialog
 
 
 def _remember_shown(settings: AppSettings, current: str) -> None:
@@ -37,11 +52,11 @@ def show_whats_new(
         *,
         full_history: bool = False,
 ) -> bool:
-    """Show What's New. Returns True when a dialog was shown.
+    """Show What's New (non-modal). Returns True when a dialog was shown.
 
     *full_history* (Help menu) shows notes for the installed version and older.
     Startup uses *full_history* False and only shows sections newer than
-    ``settings.last_shown_changelog_version``; after dismiss, that field is
+    ``settings.last_shown_changelog_version``; once shown, that field is
     set to the installed package version.
     """
     current = package_version()
@@ -50,7 +65,7 @@ def show_whats_new(
             last_shown=None, current=current, full_history=True)
         if not markdown.strip():
             markdown = "No user changelog was found in this Pyre install."
-        WhatsNewDialog(parent, markdown).exec()
+        _open_dialog(parent, markdown)
         _remember_shown(settings, current)
         return True
 
@@ -66,7 +81,7 @@ def show_whats_new(
         return False
 
     markdown = markdown_for_versions(sections, versions)
-    WhatsNewDialog(parent, markdown).exec()
+    _open_dialog(parent, markdown)
     _remember_shown(settings, current)
     return True
 
