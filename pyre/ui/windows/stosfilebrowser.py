@@ -17,10 +17,10 @@
   browse mode avoids nested ``Manual/Manual`` behavior.
 - Page Up / Page Down navigate while this window has focus.
 - Mouse back / forward buttons step the list when a folder is loaded (application-wide,
-  same as ``+`` / ``-``).
-- ``+`` / ``-`` / ``=`` step one transform when a folder is loaded (application-wide).
-  On US QWERTY, unshifted ``=`` and ``-`` step down; ``Shift+=`` (``+``) steps up.
-  ``Shift++`` / ``Shift+-`` step ten transforms (numpad; main keyboard ``Shift+-`` only).
+  same as ``=`` / ``-``).
+- When a folder is loaded (application-wide): ``=`` one transform up, ``Shift+=`` (``+`` on
+  the main keyboard) ten up; ``-`` one down, ``Shift+-`` ten down. Numeric keypad ``+`` /
+  ``-`` step one up / down, ten with Shift. See ``NAV_SHORTCUT_DELTAS``.
 - Transform table shows pair ZNCC from ``stos_quality.json`` as soon as the folder scan
   finishes (cached values paint immediately). Checksum/mtime validation and missing-score
   ZNCC work run afterward in the background. A histogram under the table marks the
@@ -78,6 +78,23 @@ from pyre.stos_quality_browser import (
 )
 from pyre.ui.widgets.stos_file_source_selector import StosFileSourceSelector
 from pyre.ui.widgets.stos_quality_histogram import StosQualityHistogramWidget
+
+
+# Application-wide list-stepping keys: (QKeySequence string, row delta; negative = up).
+# The ``=`` key mirrors the ``-`` key (James, review q001251): unshifted is one row,
+# Shift is ten rows. On a US layout main-keyboard ``+`` is Shift+=, and Qt's Windows key
+# mapper offers both ``Shift+=`` and ``+`` for that press, so no plain ``+`` binding may
+# exist (it would fire instead, or make the press ambiguous). Numeric keypad ``+`` is
+# bound with the keypad modifier (``Num+``) so it cannot match the main keyboard; keypad
+# ``-`` reaches the ``-`` bindings through Qt's retry without the keypad modifier.
+NAV_SHORTCUT_DELTAS: tuple[tuple[str, int], ...] = (
+    ("=", -1),
+    ("Shift+=", -10),
+    ("-", +1),
+    ("Shift+-", +10),
+    ("Num++", -1),
+    ("Shift+Num++", -10),
+)
 
 
 @dataclass(frozen=True)
@@ -326,11 +343,8 @@ class StosFileBrowserWindow(QMainWindow):
 
     def _setup_navigation_shortcuts(self) -> None:
         """Register application-wide shortcuts for stepping through the transform list."""
-        self._add_nav_shortcut("+", -1)
-        self._add_nav_shortcut("-", +1)
-        self._add_nav_shortcut("=", +1)
-        self._add_nav_shortcut("Shift++", -10)
-        self._add_nav_shortcut("Shift+-", +10)
+        for sequence, delta in NAV_SHORTCUT_DELTAS:
+            self._add_nav_shortcut(sequence, delta)
 
     def _add_nav_shortcut(self, sequence: str, delta: int) -> None:
         """Bind *sequence* to move the current selection by *delta* list rows."""

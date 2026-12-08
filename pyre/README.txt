@@ -48,7 +48,6 @@ Keyboard Controls
 Navigation:
     * W, A, S, D: Pan the view
     * Page Up / Page Down: Zoom out / zoom in
-    * Tab: Cycle the view mode in this window
     * M: Match the Source, Target, and Composite windows to this window's view center and zoom
 
 Display:
@@ -75,10 +74,11 @@ Stos Directory window
 ---------------------
 
 Stepping through the transform list (anywhere in Pyre, while the Stos Directory window has a folder loaded):
-    * +: Load the previous transform (one row up)
-    * - or =: Load the next transform (one row down)
-    * Shift++: Ten rows up (numeric keypad +; on the main keyboard + already needs Shift, so Shift+= steps one row up)
-    * Shift+-: Ten rows down (main keyboard or numeric keypad)
+    * =: Load the previous transform (one row up)
+    * Shift+= (the + key): Ten rows up
+    * -: Load the next transform (one row down)
+    * Shift+-: Ten rows down
+    * Numeric keypad + / -: One row up / down (with Shift: ten rows)
     * Mouse back / forward buttons: Load the previous / next transform
 
 While the Stos Directory window has focus:

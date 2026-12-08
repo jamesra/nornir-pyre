@@ -537,13 +537,6 @@ class NavigationCommandBase(UICommandBase, abc.ABC):
             pass
 
         panel = self._stos_image_panel()
-        if keycode == Qt.Key.Key_Tab and not (e.modifiers() & Qt.KeyboardModifier.ControlModifier):
-            if panel is not None:
-                self._transform_controller.NextViewMode()
-                self.parent.update()
-            e.accept()
-            return
-
         if symbol == 'l' and panel is not None:
             panel.show_lines = not panel.show_lines
             self.parent.update()

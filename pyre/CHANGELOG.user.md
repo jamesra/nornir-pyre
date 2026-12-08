@@ -15,6 +15,11 @@ Pyre shows new sections once after each upgrade (**Help → What's New** shows t
 
 ## 1.8.19 — not yet released
 
+- **Stos Directory: = and - step the list, Shift steps ten.** **=** loads the previous transform and **-** the next; with **Shift** they move ten rows (**Shift+=** is the **+** key). Before, the **+** key moved only one row up and could not jump ten. Numeric keypad **+** / **-** still step one row up / down, ten with **Shift**.
+<!-- 2026-12-08, James review q001251 "mirror". Qt's Windows key mapper offers both Shift+= and + for the main + key, so a plain "+" QShortcut always won over Shift++. NAV_SHORTCUT_DELTAS in stosfilebrowser.py; keypad + bound as Num++. -->
+- **Tab removed from the STOS windows.** **Tab** was listed as cycling the view mode, but it had done nothing visible for a long time. It is gone from the keys and from **Help → Mouse and Keyboard Controls**.
+<!-- 2026-12-08, James review q001268 "remove". Tab called TransformController.NextViewMode (flips ShowWarped), which no drawing code reads since the Qt port. NextViewMode/ShowWarped left in place. -->
+
 - **What's New no longer blocks Pyre.** The window that shows these notes after an upgrade (and **Help → What's New**) now stays open beside Pyre while you work; close it when you are done. It still appears once per new version.
 - **Fix: keys work before you move the mouse.** Right after Pyre opens, **Tab**, **Space**, **Delete**, **W/A/S/D** and the other STOS window keys did nothing until the mouse had moved over a window. They work at once now.
 - **Fix: Page Up / Page Down in the Stos Directory step one transform.** In the transform table they jumped a whole page of rows; they now load the previous or next transform, as **Help → Mouse and Keyboard Controls** says.

@@ -8,14 +8,15 @@ import tempfile
 import unittest
 from unittest.mock import MagicMock
 
-from PyQt6.QtCore import Qt, QPointF
-from PyQt6.QtGui import QMouseEvent
+from PyQt6.QtCore import Qt, QKeyCombination, QPointF
+from PyQt6.QtGui import QKeySequence, QMouseEvent
 from PyQt6.QtWidgets import QAbstractItemView, QApplication, QMessageBox
 
 from pyre.qt_eventmanager import init_main_thread_dispatcher
 from pyre.settings.app import AppSettings
 from pyre.stos_manual_paths import BrowseMode, StosBrowserRow
 from pyre.ui.windows.stosfilebrowser import (
+    NAV_SHORTCUT_DELTAS,
     StosBrowserMouseNavigationFilter,
     StosFileBrowserWindow,
 )
@@ -82,9 +83,52 @@ class TestStosFileBrowserNavigation(unittest.TestCase):
 
     def test_navigation_shortcuts_registered(self) -> None:
         browser = StosFileBrowserWindow(parent=None, settings=AppSettings())
-        self.assertEqual(len(browser._nav_shortcuts), 5)
+        self.assertEqual(len(browser._nav_shortcuts), len(NAV_SHORTCUT_DELTAS))
         for shortcut in browser._nav_shortcuts:
             self.assertEqual(shortcut.context(), Qt.ShortcutContext.ApplicationShortcut)
+
+    def test_navigation_key_mapping_windows_us_layout(self) -> None:
+        """Each key press matches exactly one binding, with the delta James chose (q001251).
+
+        Candidates mimic Qt's Windows key mapper (QWindowsKeyMapper::possibleKeys) on a US
+        layout: the unshifted key plus held modifiers, then the shifted character with Shift
+        consumed. QShortcutMap retries without KeypadModifier when nothing matched.
+        """
+        mod = Qt.KeyboardModifier
+        key = Qt.Key
+        bound: dict[QKeyCombination, int] = {}
+        for sequence, delta in NAV_SHORTCUT_DELTAS:
+            parsed = QKeySequence(sequence)
+            self.assertEqual(parsed.count(), 1, sequence)
+            self.assertNotIn(parsed[0], bound, sequence)
+            bound[parsed[0]] = delta
+
+        def resolve(candidates: list[QKeyCombination]) -> list[int]:
+            hits = [bound[c] for c in candidates if c in bound]
+            if not hits:
+                stripped = [QKeyCombination(c.keyboardModifiers() & ~mod.KeypadModifier, c.key())
+                            for c in candidates]
+                hits = [bound[c] for c in stripped if c in bound]
+            return hits
+
+        def combo(modifiers: Qt.KeyboardModifier, k: Qt.Key) -> QKeyCombination:
+            return QKeyCombination(modifiers, k)
+
+        presses: dict[str, tuple[list[QKeyCombination], int]] = {
+            "=": ([combo(mod.NoModifier, key.Key_Equal)], -1),
+            "Shift+= (main +)": ([combo(mod.ShiftModifier, key.Key_Equal),
+                                  combo(mod.NoModifier, key.Key_Plus)], -10),
+            "-": ([combo(mod.NoModifier, key.Key_Minus)], +1),
+            "Shift+-": ([combo(mod.ShiftModifier, key.Key_Minus),
+                         combo(mod.NoModifier, key.Key_Underscore)], +10),
+            "keypad +": ([combo(mod.KeypadModifier, key.Key_Plus)], -1),
+            "Shift+keypad +": ([combo(mod.ShiftModifier | mod.KeypadModifier, key.Key_Plus)], -10),
+            "keypad -": ([combo(mod.KeypadModifier, key.Key_Minus)], +1),
+            "Shift+keypad -": ([combo(mod.ShiftModifier | mod.KeypadModifier, key.Key_Minus)], +10),
+        }
+        for name, (candidates, expected) in presses.items():
+            with self.subTest(press=name):
+                self.assertEqual(resolve(candidates), [expected])
 
     def _mouse_button_press(self, button: Qt.MouseButton) -> QMouseEvent:
         return QMouseEvent(

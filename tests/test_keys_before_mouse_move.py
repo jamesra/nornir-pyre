@@ -62,16 +62,23 @@ class TestKeysBeforeMouseMove(unittest.TestCase):
         np.testing.assert_allclose(pair.source, [1.0, 2.0])
         self.assertTrue(np.all(np.isnan(pair.target)))
 
-    def test_tab_toggles_view_mode_before_any_mouse_move(self) -> None:
+    def test_key_dispatches_before_any_mouse_move(self) -> None:
         cmd = self._command(MousePositionHistoryManager())
-        with patch.object(cmd, "_dispatch_selection_event", return_value=False) as dispatch, \
-                patch.object(cmd._transform_controller, "NextViewMode") as next_view_mode:
-            cmd.on_key_down(_key_event(Qt.Key.Key_Tab))
-            cmd.on_key_up(_key_event(Qt.Key.Key_Tab))
-        next_view_mode.assert_called_once()
+        with patch.object(cmd, "_dispatch_selection_event", return_value=False) as dispatch:
+            cmd.on_key_down(_key_event(Qt.Key.Key_L))
+            cmd.on_key_up(_key_event(Qt.Key.Key_L))
         self.assertEqual(dispatch.call_count, 2)
         position = dispatch.call_args_list[0].args[0].position
         self.assertTrue(np.all(np.isnan(position)))
+
+    def test_tab_does_not_change_view_mode(self) -> None:
+        """Tab was removed (James, q001268): NextViewMode flips a flag nothing draws from."""
+        cmd = self._command(MousePositionHistoryManager())
+        with patch.object(cmd, "_dispatch_selection_event", return_value=False), \
+                patch.object(cmd._transform_controller, "NextViewMode") as next_view_mode:
+            cmd.on_key_down(_key_event(Qt.Key.Key_Tab))
+            cmd.on_key_up(_key_event(Qt.Key.Key_Tab))
+        next_view_mode.assert_not_called()
 
 
 if __name__ == "__main__":
