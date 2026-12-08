@@ -28,8 +28,29 @@ _IGNORED_TEST_MODULE_NAMES = frozenset(
 )
 
 
+def _missing_app_dependencies() -> list[str]:
+    """Pyre's runtime packages that are not installed (headless dev images ship neither)."""
+    import importlib.util
+
+    return [name for name in ("PyQt6", "dependency_injector") if importlib.util.find_spec(name) is None]
+
+
+_MISSING_APP_DEPENDENCIES = _missing_app_dependencies()
+
+
+def pytest_report_header(config) -> str | None:  # noqa: ARG001
+    """Say once why pyre's tests were not collected, instead of one collection error per module."""
+    if _MISSING_APP_DEPENDENCIES:
+        return f"nornir-pyre tests not collected: {', '.join(_MISSING_APP_DEPENDENCIES)} not installed"
+    return None
+
+
 def pytest_ignore_collect(collection_path: Path, config) -> bool | None:  # noqa: ARG001
-    """Do not collect Qt/OpenGL driver scripts as test modules (avoids PyQt import in headless)."""
+    """Do not collect Qt/OpenGL driver scripts as test modules (avoids PyQt import in headless).
+
+    Without PyQt6 or dependency_injector no pyre test module imports (an umbrella headless run in dev-cursor-base
+    had 101 collection errors, Docs RC 2026-12-08), so the whole tests folder is left out; CI installs both.
+    """
     try:
         resolved = collection_path.resolve()
     except OSError:
@@ -38,6 +59,9 @@ def pytest_ignore_collect(collection_path: Path, config) -> bool | None:  # noqa
         resolved.relative_to(_TEST_DIR)
     except ValueError:
         return None
+
+    if _MISSING_APP_DEPENDENCIES:
+        return True
 
     name = resolved.name
     if name in _IGNORED_TEST_MODULE_NAMES or name.endswith("_qt.py"):
