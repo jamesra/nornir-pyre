@@ -34,7 +34,11 @@ jobs:
         python-version: "3.13"
 
     - name: Install system GL/EGL libraries
-      run: sudo apt-get install -y --no-install-recommends libgl1 libegl1 libxkbcommon-x11-0
+      # Refresh the index first: the runner image's cached index can name a package version the mirror has
+      # withdrawn (2026-12-08: libegl-mesa0 26.0.8-1ubuntu0.3 404).
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends libgl1 libegl1 libxkbcommon-x11-0
 
     - name: Install dependencies
       shell: bash
