@@ -100,6 +100,10 @@ pyre://review?stos=<percent-encoded http(s) URL>&submit=<percent-encoded http(s)
 - **File > Submit to Review** (shown only in a Pyre started from such a link) asks, saves the current
   registration as `submitted.stos` in that folder, puts the URLs back and POSTs it
   (`Content-Type: application/x-stos`) to the submit URL. An image that is not one of the downloads is refused.
+- Sign-in: put Pyre's review client in `%APPDATA%\Nornir\Pyre\review-client.json` (next to `settings.json`) as
+  `{"client_id": "pyre-review", "client_secret": "<secret>"}`. Pyre then signs in to Identity and sends the token
+  only to the review site (`https://review.codepharm.net`, `http://192.168.0.6:8097`), not to other image hosts.
+  Without the file it goes without sign-in and logs where the file goes.
 - Code: `pyre/review_session.py` (download, URL restore, submit), `pyre/ui/review_mode.py` (dialogs);
   tests: `tests/test_review_session.py`.
 

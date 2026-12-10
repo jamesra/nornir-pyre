@@ -9,20 +9,29 @@ the submit URL as a .stos whose image and mask lines are the original URLs again
 James (2026-12-01): "Pyre should pull images+masks from any HTTP/S URL. The .stos files should come from a URL
 provided by the session requesting manual registration. The resulting .stos file should be injected in the answer
 message."
+
+Sign-in: requests to the review site carry a bearer token for Pyre's own Identity client ("pyre-review", approved by
+James 2026-12-10), from the client-credentials flow (as review-kit's ``client/review_client.py`` ``token()``). The
+client id and secret are in ``review-client.json`` next to Pyre's settings.json (:func:`review_client_path`), else in
+review_client.py's ``REVIEW_KIT_CLIENT_ID`` / ``REVIEW_KIT_CLIENT_SECRET``. Without either, requests go without a
+token, as before. The secret and the token are never logged or shown.
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 import posixpath
 import re
+import threading
+import time
 import urllib.error
 import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass
-from urllib.parse import quote, unquote, urljoin, urlsplit
+from urllib.parse import quote, unquote, urlencode, urljoin, urlsplit
 
 from pyre import __version__
 from pyre.frozen_paths import user_data_dir
@@ -36,9 +45,25 @@ _MAX_IMAGE_BYTES = 4 * 1024 * 1024 * 1024
 _CHUNK = 1024 * 1024
 _TIMEOUT_S = 60
 # Cloudflare's Browser Integrity Check refuses urllib's default "Python-urllib/x.y" (403, error code 1010) on
-# review.codepharm.net, so every request goes through _request with this agent.
+# review.codepharm.net, so every request goes through _urlopen with this agent.
 USER_AGENT = f"Pyre/{__version__}"
 _SAFE_NAME = re.compile(r"[^A-Za-z0-9._\-]+")
+
+# Sign-in (agent-hub review-kit README "Sign-in").
+TOKEN_URL = "https://identity.codepharm.net:5001/connect/token"
+TOKEN_SCOPE = "review.api"
+CLIENT_FILE_NAME = "review-client.json"
+CLIENT_ID_ENV = "REVIEW_KIT_CLIENT_ID"  # review_client.py's names; used when review-client.json is absent
+CLIENT_SECRET_ENV = "REVIEW_KIT_CLIENT_SECRET"
+# Only the review site gets the token; images on other hosts (storage2, rogue1) never see it, whatever a link names.
+REVIEW_SITE_ORIGINS = frozenset({("https", "review.codepharm.net", 443), ("http", "192.168.0.6", 8097)})
+_DEFAULT_PORTS = {"http": 80, "https": 443}
+_REFRESH_MARGIN_S = 60.0  # refresh this long before the token expires
+_clock: Callable[[], float] = time.monotonic
+_token_lock = threading.Lock()
+_token: tuple[str, float] | None = None  # (access token, _clock() when it expires)
+_logged_not_configured = False
+_log = logging.getLogger(__name__)
 
 # Progress callback: (file name, bytes so far, total bytes or None). Returns False to cancel.
 Progress = Callable[[str, int, "int | None"], bool]
@@ -119,12 +144,147 @@ def _url_file_name(url: str) -> str:
     return name or "image"
 
 
-def _request(url: str, data: bytes | None = None, headers: dict[str, str] | None = None,
-             method: str | None = None) -> object:
-    """Open *url* with Pyre's User-Agent; every HTTP request Pyre makes goes through here."""
+def review_client_path() -> str:
+    """The per-user file with Pyre's review-site client id and secret, next to Pyre's settings.json."""
+    return os.path.join(user_data_dir(), CLIENT_FILE_NAME)
+
+
+def is_review_site(url: str) -> bool:
+    """True if *url* is on the review site, the only host Pyre sends its sign-in token to."""
+    parts = urlsplit(url)
+    scheme = parts.scheme.lower()
+    try:
+        port = parts.port or _DEFAULT_PORTS.get(scheme)
+    except ValueError:
+        return False
+    return (scheme, parts.hostname or "", port) in REVIEW_SITE_ORIGINS
+
+
+def _client_credentials() -> tuple[str, str] | None:
+    """(client id, secret) from review-client.json, else from review_client.py's environment variables, else None.
+
+    Raises:
+        ReviewError: review-client.json exists but does not hold both values.
+    """
+    global _logged_not_configured
+    path = review_client_path()
+    if os.path.isfile(path):
+        try:
+            with open(path, encoding="utf-8") as f:
+                data = json.load(f)
+            client_id, secret = data["client_id"], data["client_secret"]
+        except (OSError, ValueError, KeyError, TypeError):
+            client_id = secret = None
+        if not (isinstance(client_id, str) and client_id and isinstance(secret, str) and secret):
+            # No detail from the parser: a JSON error can carry the file's text, secret included.
+            raise ReviewError(f'Review sign-in: {path} must be JSON with "client_id" and "client_secret".')
+        return client_id, secret
+    client_id, secret = os.environ.get(CLIENT_ID_ENV), os.environ.get(CLIENT_SECRET_ENV)
+    if client_id and secret:
+        return client_id, secret
+    if not _logged_not_configured:
+        _logged_not_configured = True
+        _log.info('Review sign-in is not configured, so review-site requests go without it. To sign in, put '
+                  '{"client_id": "pyre-review", "client_secret": "..."} in %s', path)
+    return None
+
+
+def _identity_error(e: urllib.error.HTTPError) -> str:
+    """The OAuth "error" code in Identity's refusal (e.g. invalid_client), or ""."""
+    try:
+        error = json.loads(e.read(4096)).get("error")
+    except (OSError, ValueError, AttributeError):
+        return ""
+    return f", {error}" if isinstance(error, str) and _SAFE_NAME.sub("", error) == error else ""
+
+
+def _fetch_token(client_id: str, secret: str) -> tuple[str, float]:
+    """A new access token from Identity's client-credentials flow, with the _clock() time it expires.
+
+    Raises:
+        ReviewError: Identity refused or could not be reached; the message names the client, never the secret.
+    """
+    body = urlencode({"grant_type": "client_credentials", "scope": TOKEN_SCOPE,
+                      "client_id": client_id, "client_secret": secret}).encode()
+    try:
+        response = _urlopen(TOKEN_URL, body, {"Content-Type": "application/x-www-form-urlencoded"}, "POST", None)
+        with response as r:  # type: ignore[attr-defined]
+            reply = json.loads(r.read())
+        access_token, expires_in = reply["access_token"], float(reply.get("expires_in", 3600))
+        if not isinstance(access_token, str) or not access_token:
+            raise ValueError("no access_token")
+    except urllib.error.HTTPError as e:
+        detail = _identity_error(e)
+        e.close()
+        raise ReviewError(f"Review sign-in: Identity refused client {client_id} (HTTP {e.code}{detail}). "
+                          f"Check {review_client_path()}.") from None
+    except urllib.error.URLError as e:
+        raise ReviewError(f"Review sign-in: could not reach Identity at {TOKEN_URL} ({e.reason}).") from None
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        raise ReviewError(f"Review sign-in: Identity at {TOKEN_URL} did not return a token.") from None
+    _log.info("Signed in to the review site as client %s (token valid %.0f s)", client_id, expires_in)
+    return access_token, _clock() + expires_in
+
+
+def _bearer_token() -> str | None:
+    """The cached access token, refreshed about a minute before it expires; None if sign-in is not configured."""
+    global _token
+    with _token_lock:
+        if _token is not None and _token[1] - _REFRESH_MARGIN_S > _clock():
+            return _token[0]
+        _token = None
+        credentials = _client_credentials()
+        if credentials is None:
+            return None
+        _token = _fetch_token(*credentials)
+        return _token[0]
+
+
+def _drop_token() -> None:
+    """Forget the cached token (the review site stopped accepting it)."""
+    global _token
+    with _token_lock:
+        _token = None
+
+
+def _urlopen(url: str, data: bytes | None, headers: dict[str, str] | None, method: str | None,
+             token: str | None) -> object:
+    """Open *url* with Pyre's User-Agent and, if *token* is given, the bearer token; every HTTP request Pyre makes
+    goes through here."""
     req = urllib.request.Request(url, data=data, method=method,
                                  headers={**(headers or {}), "User-Agent": USER_AGENT})
+    if token is not None:
+        # Unredirected: urllib copies ordinary headers to wherever a redirect points; the token stays on this URL.
+        req.add_unredirected_header("Authorization", "Bearer " + token)
     return urllib.request.urlopen(req, timeout=_TIMEOUT_S)
+
+
+def _request(url: str, data: bytes | None = None, headers: dict[str, str] | None = None,
+             method: str | None = None) -> object:
+    """Open *url*, signed in if it is on the review site.
+
+    A 401 whose WWW-Authenticate says invalid_token (the site no longer accepts the cached token) drops the cached
+    token and retries once with a new one.
+
+    Raises:
+        ReviewError: Sign-in is configured but failed.
+    """
+    token = _bearer_token() if is_review_site(url) else None
+    try:
+        return _urlopen(url, data, headers, method, token)
+    except urllib.error.HTTPError as e:
+        if token is None or e.code != 401 or "invalid_token" not in (e.headers.get("WWW-Authenticate") or ""):
+            raise
+        e.close()
+    _drop_token()
+    return _urlopen(url, data, headers, method, _bearer_token())
+
+
+def _sign_in_hint(url: str, code: int) -> str:
+    """A pointer to review-client.json when the review site turned a request away for want of sign-in."""
+    if code != 401 or not is_review_site(url):
+        return ""
+    return f"\n\nThe review site needs Pyre to sign in: put Pyre's client id and secret in\n{review_client_path()}"
 
 
 def _open(url: str) -> object:
@@ -132,7 +292,7 @@ def _open(url: str) -> object:
     try:
         return _request(url)
     except urllib.error.HTTPError as e:
-        raise ReviewError(f"Download failed (HTTP {e.code}):\n{url}") from e
+        raise ReviewError(f"Download failed (HTTP {e.code}):\n{url}{_sign_in_hint(url, e.code)}") from e
     except (OSError, ValueError) as e:
         raise ReviewError(f"Download failed ({e}):\n{url}") from e
 
@@ -239,6 +399,7 @@ def submit(stos_text: str, session: ReviewSession) -> str:
             detail = json.loads(detail).get("error", detail)
         except ValueError:
             pass
-        raise ReviewError(f"The review site refused the .stos (HTTP {e.code}):\n{detail}") from e
+        raise ReviewError(f"The review site refused the .stos (HTTP {e.code}):\n{detail}"
+                          f"{_sign_in_hint(session.request.submit_url, e.code)}") from e
     except (OSError, ValueError) as e:
         raise ReviewError(f"Could not reach the review site ({e}):\n{session.request.submit_url}") from e

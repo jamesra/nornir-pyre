@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import http.server
 import io
+import json
+import logging
 import os
 import threading
+import urllib.error
 import urllib.request
-from collections.abc import Iterator
-from urllib.parse import quote
+from collections.abc import Callable, Iterator
+from urllib.parse import parse_qs, quote
 
 import pytest
 
@@ -24,6 +27,8 @@ from pyre.review_session import (
 
 FILES = {"/a/s2.png": b"png-two", "/b/s1.png": b"png-one", "/a/mask.png": b"mask-two", "/b/mask.png": b"mask-one"}
 RECEIVED: list[bytes] = []
+AUTH_SEEN: list[tuple[str, str | None]] = []  # (path, Authorization header) of each GET the test site served
+SECRET = "test-secret-not-real-7f3a"
 
 
 def stos_lines(paths: list[str]) -> str:
@@ -38,6 +43,13 @@ class _Handler(http.server.BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:
         base = f"http://127.0.0.1:{self.server.server_port}"
+        AUTH_SEEN.append((self.path, self.headers.get("Authorization")))
+        if self.path == "/elsewhere":  # a redirect to another host name (same server, so the test can see it)
+            self.send_response(302)
+            self.send_header("Location", base.replace("127.0.0.1", "localhost") + "/a/s2.png")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
         if self.path == "/q.stos":
             body = stos_lines([base + p for p in ("/a/s2.png", "/b/s1.png", "/a/mask.png", "/b/mask.png")]).encode()
         elif self.path == "/start/rel.stos":  # served from its folder: images relative to it
@@ -63,6 +75,18 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
+
+
+@pytest.fixture(autouse=True)
+def no_real_sign_in(tmp_path, monkeypatch) -> Iterator[None]:
+    """Every test gets an empty settings folder (never the user's review-client.json), no review_client.py
+    environment variables, and an empty token cache."""
+    monkeypatch.setenv("APPDATA", str(tmp_path / "appdata"))
+    monkeypatch.delenv(review_session.CLIENT_ID_ENV, raising=False)
+    monkeypatch.delenv(review_session.CLIENT_SECRET_ENV, raising=False)
+    monkeypatch.setattr(review_session, "_token", None)
+    monkeypatch.setattr(review_session, "_logged_not_configured", False)
+    yield
 
 
 @pytest.fixture
@@ -192,3 +216,224 @@ def test_qt_open_and_submit(site, tmp_path, monkeypatch):
     urls = [site + p for p in ("/a/s2.png", "/b/s1.png", "/a/mask.png", "/b/mask.png")]
     assert RECEIVED == [stos_lines(urls).encode()]
     review_session.set_active_session(None)
+
+
+# ---- Sign-in (Identity client credentials; token endpoint mocked, never the real Identity) ----
+
+REVIEW = "https://review.codepharm.net"
+OTHER = "https://storage2.example/files"
+
+
+class _FakeResponse(io.BytesIO):
+    headers: dict[str, str]
+
+    def __init__(self, body: bytes) -> None:
+        super().__init__(body)
+        self.headers = {}
+
+
+class _FakeNet:
+    """Stands in for urllib.request.urlopen: a token endpoint handing out tok-1, tok-2, ... and a review site."""
+    sent: list[urllib.request.Request]
+    token_forms: list[dict[str, list[str]]]
+    reject: Callable[[urllib.request.Request], str | None]  # WWW-Authenticate for a 401, or None to serve
+
+    def __init__(self) -> None:
+        self.sent = []
+        self.token_forms = []
+        self.reject = lambda req: None
+
+    def __call__(self, req: urllib.request.Request, timeout: float) -> _FakeResponse:
+        self.sent.append(req)
+        if req.full_url == review_session.TOKEN_URL:
+            assert isinstance(req.data, bytes)
+            self.token_forms.append(parse_qs(req.data.decode()))
+            n = len(self.token_forms)
+            return _FakeResponse(json.dumps({"access_token": f"tok-{n}", "expires_in": 3600}).encode())
+        challenge = self.reject(req)
+        if challenge is not None:
+            raise urllib.error.HTTPError(req.full_url, 401, "Unauthorized", {"WWW-Authenticate": challenge},  # type: ignore[arg-type]
+                                         io.BytesIO(b""))
+        if req.full_url.endswith(".stos"):
+            return _FakeResponse(stos_lines([REVIEW + "/blobs/s2.png", OTHER + "/s1.png",
+                                             REVIEW + "/blobs/m2.png", OTHER + "/m1.png"]).encode())
+        return _FakeResponse(b'{"status": "answered"}')
+
+    def site_requests(self) -> list[urllib.request.Request]:
+        return [r for r in self.sent if r.full_url != review_session.TOKEN_URL]
+
+
+@pytest.fixture
+def net(monkeypatch) -> _FakeNet:
+    fake = _FakeNet()
+    monkeypatch.setattr(urllib.request, "urlopen", fake)
+    return fake
+
+
+def write_client_file(client_id: str = "pyre-review", secret: str = SECRET) -> str:
+    path = review_session.review_client_path()
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump({"client_id": client_id, "client_secret": secret}, f)
+    return path
+
+
+def bearer(req: urllib.request.Request) -> str | None:
+    return req.get_header("Authorization")
+
+
+def review_round(tmp_path) -> None:
+    """Download a review whose images are on the review site and on another host, then submit it."""
+    session = download_review(ReviewRequest(REVIEW + "/blobs/q.stos", REVIEW + "/api/questions/q1/stos"),
+                              root=str(tmp_path / "review"))
+    submit(stos_lines(["s2.png", "s1.png", "m2.png", "m1.png"]), session)
+
+
+def test_client_file_sits_next_to_settings(tmp_path):
+    from pyre.frozen_paths import user_settings_path
+
+    path = review_session.review_client_path()
+    assert path == os.path.join(str(tmp_path / "appdata"), "Nornir", "Pyre", "review-client.json")
+    assert os.path.dirname(path) == os.path.dirname(user_settings_path())
+
+
+def test_is_review_site():
+    assert review_session.is_review_site("https://review.codepharm.net/api/questions/q1/stos")
+    assert review_session.is_review_site("https://REVIEW.codepharm.net:443/blobs/x.png")
+    assert review_session.is_review_site("http://192.168.0.6:8097/blobs/x.png")
+    for url in ("http://review.codepharm.net/x", "https://review.codepharm.net:8443/x",
+                "https://review.codepharm.net.evil.example/x", "http://192.168.0.6/x", "https://storage2.example/x",
+                "http://192.168.0.6:bad/x"):
+        assert not review_session.is_review_site(url), url
+
+
+def test_without_credentials_no_authorization_and_one_info_line(tmp_path, net, caplog):
+    caplog.set_level(logging.INFO, logger=review_session.__name__)
+    review_round(tmp_path)
+    review_round(tmp_path)
+    assert net.token_forms == []
+    assert all(bearer(r) is None for r in net.sent)
+    lines = [r.getMessage() for r in caplog.records if "not configured" in r.getMessage()]
+    assert len(lines) == 1 and review_session.review_client_path() in lines[0]
+
+
+def test_signed_in_requests_carry_cached_bearer_only_on_review_site(tmp_path, net, caplog):
+    caplog.set_level(logging.DEBUG)
+    write_client_file()
+    review_round(tmp_path)
+    review_round(tmp_path)
+
+    assert net.token_forms == [{"grant_type": ["client_credentials"], "scope": ["review.api"],
+                                "client_id": ["pyre-review"], "client_secret": [SECRET]}]
+    token_req = next(r for r in net.sent if r.full_url == review_session.TOKEN_URL)
+    assert token_req.get_method() == "POST" and bearer(token_req) is None
+    assert token_req.get_header("User-agent") == f"Pyre/{__version__}"
+    for r in net.site_requests():
+        if review_session.is_review_site(r.full_url):
+            assert bearer(r) == "Bearer tok-1", r.full_url
+            assert "Authorization" not in r.headers  # unredirected: never copied to a redirect target
+        else:
+            assert bearer(r) is None, r.full_url
+    assert {r.full_url for r in net.site_requests() if bearer(r) is None} == {OTHER + "/s1.png", OTHER + "/m1.png"}
+    assert SECRET not in caplog.text and "tok-1" not in caplog.text
+    assert any("Signed in to the review site as client pyre-review" in r.getMessage() for r in caplog.records)
+
+
+def test_environment_variables_when_no_file(tmp_path, net, monkeypatch):
+    monkeypatch.setenv(review_session.CLIENT_ID_ENV, "env-client")
+    monkeypatch.setenv(review_session.CLIENT_SECRET_ENV, SECRET)
+    review_round(tmp_path)
+    assert net.token_forms[0]["client_id"] == ["env-client"]
+    write_client_file()  # the file wins over the environment
+    monkeypatch.setattr(review_session, "_token", None)
+    review_round(tmp_path)
+    assert net.token_forms[1]["client_id"] == ["pyre-review"]
+
+
+def test_token_refreshed_a_minute_before_expiry(tmp_path, net, monkeypatch):
+    now = [1000.0]
+    monkeypatch.setattr(review_session, "_clock", lambda: now[0])
+    write_client_file()
+    review_round(tmp_path)
+    now[0] += 3600 - 61
+    review_round(tmp_path)
+    assert len(net.token_forms) == 1
+    now[0] += 2  # 59 s left
+    review_round(tmp_path)
+    assert len(net.token_forms) == 2
+    assert bearer(net.site_requests()[-1]) == "Bearer tok-2"
+
+
+def test_invalid_token_refreshes_once_and_retries_once(tmp_path, net):
+    write_client_file()
+    rejected: list[str] = []
+
+    def reject_tok1(req: urllib.request.Request) -> str | None:
+        if bearer(req) == "Bearer tok-1":
+            rejected.append(req.full_url)
+            return 'Bearer error="invalid_token", error_description="The token expired"'
+        return None
+
+    net.reject = reject_tok1
+    review_round(tmp_path)
+    assert len(rejected) == 1 and len(net.token_forms) == 2
+    review_requests = [r for r in net.site_requests() if review_session.is_review_site(r.full_url)]
+    assert [bearer(r) for r in review_requests] == ["Bearer tok-1"] + ["Bearer tok-2"] * (len(review_requests) - 1)
+
+
+def test_invalid_token_twice_fails_after_one_retry(tmp_path, net):
+    write_client_file()
+    net.reject = lambda req: 'Bearer error="invalid_token"' if bearer(req) else None
+    with pytest.raises(ReviewError, match="HTTP 401"):
+        review_round(tmp_path)
+    assert len(net.token_forms) == 2 and len(net.site_requests()) == 2
+
+
+def test_other_401_is_not_retried(tmp_path, net):
+    write_client_file()
+    net.reject = lambda req: 'Bearer error="insufficient_scope"'
+    with pytest.raises(ReviewError, match="HTTP 401"):
+        review_round(tmp_path)
+    assert len(net.token_forms) == 1 and len(net.site_requests()) == 1
+
+
+def test_401_without_sign_in_names_the_client_file(tmp_path, net):
+    net.reject = lambda req: "Bearer"
+    with pytest.raises(ReviewError) as info:
+        review_round(tmp_path)
+    assert review_session.review_client_path() in str(info.value)
+
+
+def test_bad_client_file_and_identity_refusal_never_show_the_secret(tmp_path, net, monkeypatch, caplog):
+    caplog.set_level(logging.DEBUG)
+    path = review_session.review_client_path()
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write('{"client_id": "pyre-review", "client_secret": "' + SECRET + '",}')  # trailing comma: not JSON
+    with pytest.raises(ReviewError) as bad:
+        review_round(tmp_path)
+    assert path in str(bad.value) and SECRET not in str(bad.value) and bad.value.__cause__ is None
+
+    write_client_file()
+
+    def refuse(req: urllib.request.Request, timeout: float) -> _FakeResponse:
+        raise urllib.error.HTTPError(req.full_url, 400, "Bad Request", {},  # type: ignore[arg-type]
+                                     io.BytesIO(b'{"error": "invalid_client"}'))
+
+    monkeypatch.setattr(urllib.request, "urlopen", refuse)
+    with pytest.raises(ReviewError, match="refused client pyre-review \\(HTTP 400, invalid_client\\)") as refused:
+        review_round(tmp_path)
+    assert SECRET not in str(refused.value) and refused.value.__cause__ is None
+    assert SECRET not in caplog.text
+
+
+def test_token_not_forwarded_on_redirect_to_another_host(site, monkeypatch):
+    """A real request: the review site redirects to another host name; the redirected GET has no Authorization."""
+    port = int(site.rsplit(":", 1)[1])
+    monkeypatch.setattr(review_session, "REVIEW_SITE_ORIGINS", frozenset({("http", "127.0.0.1", port)}))
+    monkeypatch.setattr(review_session, "_fetch_token", lambda client_id, secret: ("tok-real", 1e18))
+    write_client_file()
+    AUTH_SEEN.clear()
+    with review_session._open(site + "/elsewhere") as r:  # type: ignore[attr-defined]
+        assert r.read() == b"png-two"
+    assert AUTH_SEEN == [("/elsewhere", "Bearer tok-real"), ("/a/s2.png", None)]
