@@ -42,10 +42,6 @@ class ManipulateRigidTransformCommand(NavigationCommandBase):
     # no-op that committed the gesture.
     _original_state: dict[str, typing.Any]
 
-    @property
-    def transform(self) -> IRigidTransform:
-        return self._transform_controller.transform  # type: ignore[attr-defined]
-
     _mouse_position_history: IMousePositionHistoryManager = Provide[IContainer.mouse_position_history]
     _window_manager: IWindowManager = Provide[IContainer.window_manager]
 
