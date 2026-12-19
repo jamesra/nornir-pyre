@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import os
 
@@ -25,9 +26,19 @@ def save_app_settings(settings: AppSettings) -> str:
 
     Called at exit and whenever a settings dialog is accepted, so a debugger stop or
     crash between edits and shutdown does not lose the change.
+
+    Writes UTF-8 (the encoding ``pyre.container`` reads) to a temporary file next to
+    the target, then replaces the target, so a failed or interrupted save keeps the
+    previous settings instead of an empty or partial file.
     """
     output_file = settings_output_path()
-    with open(output_file, 'w') as file:
-        file.write(settings.model_dump_json(indent=4))
+    temp_file = output_file + '.tmp'
+    try:
+        with open(temp_file, 'w', encoding='utf-8') as file:
+            file.write(settings.model_dump_json(indent=4))
+        os.replace(temp_file, output_file)
+    finally:
+        with contextlib.suppress(OSError):
+            os.remove(temp_file)
     logger.info("Saved settings to %s", output_file)
     return output_file

@@ -15,6 +15,8 @@ Pyre shows new sections once after each upgrade (**Help → What's New** shows t
 
 ## 1.8.19 — not yet released
 
+- **Settings with accented or non-Latin folder names are kept.** When a remembered folder or image path held a character such as **ü**, **μ** or **顕**, saving the settings failed or wrote a file Pyre could not read back, so Pyre started with default settings. Settings are now saved as UTF-8, and a save that fails part way keeps the previous settings file.
+<!-- 2026-12-19, improvement loop cat 13. persistence.save_app_settings wrote with the locale code page (cp1252) while pyre.container reads UTF-8; now UTF-8 to settings.json.tmp, then os.replace. -->
 - **Stos Directory: = and - step the list, Shift steps ten.** **=** loads the previous transform and **-** the next; with **Shift** they move ten rows (**Shift+=** is the **+** key). Before, the **+** key moved only one row up and could not jump ten. Numeric keypad **+** / **-** still step one row up / down, ten with **Shift**.
 <!-- 2026-12-08, James review q001251 "mirror". Qt's Windows key mapper offers both Shift+= and + for the main + key, so a plain "+" QShortcut always won over Shift++. NAV_SHORTCUT_DELTAS in stosfilebrowser.py; keypad + bound as Num++. -->
 - **Tab removed from the STOS windows.** **Tab** was listed as cycling the view mode, but it had done nothing visible for a long time. It is gone from the keys and from **Help → Mouse and Keyboard Controls**.
