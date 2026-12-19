@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import builtins
+import codecs
 import os
 import tempfile
 import unittest
@@ -55,6 +57,37 @@ class SaveAppSettingsTest(unittest.TestCase):
                 persistence.save_app_settings(changed)
             with open(path, encoding="utf-8") as handle:
                 self.assertEqual('{"previous": true}', handle.read())
+            self.assertEqual(["settings.json"], os.listdir(folder))
+
+    def test_every_open_names_utf8(self):
+        """Each file save_app_settings opens is opened as UTF-8, whatever the host locale or PYTHONUTF8."""
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "settings.json")
+            for replace_error in (None, PermissionError(5, "Access is denied")):
+                with self.subTest(replace_error=replace_error), \
+                        mock.patch.object(persistence, "settings_output_path", return_value=path), \
+                        mock.patch.object(persistence.os, "replace", side_effect=replace_error,
+                                          wraps=None if replace_error else os.replace), \
+                        mock.patch.object(persistence, "open", create=True, wraps=builtins.open) as spy:
+                    persistence.save_app_settings(AppSettings())
+                self.assertTrue(spy.call_args_list)
+                for call in spy.call_args_list:
+                    encoding = call.kwargs.get("encoding")
+                    self.assertIsNotNone(encoding, call)
+                    self.assertEqual("utf-8", codecs.lookup(encoding).name, call)
+
+    def test_replace_refused_writes_in_place(self):
+        """When Windows refuses the replace (settings.json open elsewhere), the new settings are written in place."""
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "settings.json")
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write('{"previous": true}')
+            changed = AppSettings(stos=StosSettings(stos_dirname="D:\\顕微鏡"))
+            with mock.patch.object(persistence, "settings_output_path", return_value=path), \
+                    mock.patch.object(persistence.os, "replace", side_effect=PermissionError(5, "Access is denied")):
+                self.assertEqual(path, persistence.save_app_settings(changed))
+            with open(path, encoding="utf-8") as handle:
+                self.assertEqual(changed, AppSettings.model_validate_json(handle.read()))
             self.assertEqual(["settings.json"], os.listdir(folder))
 
 

@@ -29,14 +29,21 @@ def save_app_settings(settings: AppSettings) -> str:
 
     Writes UTF-8 (the encoding ``pyre.container`` reads) to a temporary file next to
     the target, then replaces the target, so a failed or interrupted save keeps the
-    previous settings instead of an empty or partial file.
+    previous settings instead of an empty or partial file. Windows refuses the replace
+    while another process holds settings.json open; the same text is then written in
+    place.
     """
     output_file = settings_output_path()
     temp_file = output_file + '.tmp'
+    text = settings.model_dump_json(indent=4)
     try:
         with open(temp_file, 'w', encoding='utf-8') as file:
-            file.write(settings.model_dump_json(indent=4))
-        os.replace(temp_file, output_file)
+            file.write(text)
+        try:
+            os.replace(temp_file, output_file)
+        except PermissionError:
+            with open(output_file, 'w', encoding='utf-8') as file:
+                file.write(text)
     finally:
         with contextlib.suppress(OSError):
             os.remove(temp_file)
