@@ -90,13 +90,16 @@ class _RecordingController:
 
 
 def _control_point_command(controller: _RecordingController, edit_space: Space,
-                           highlighted: int | None = 0) -> TranslateControlPointCommand:
-    """Build the command without the Qt/DI machinery, as tests/test_rigid_drag_cancel does."""
+                           command_points: frozenset[int] = frozenset({5, 3})) -> TranslateControlPointCommand:
+    """Build the command without the Qt/DI machinery, as tests/test_rigid_drag_cancel does.
+
+    Sets only the attributes ``__init__`` sets, so a handler reading anything else fails here as it
+    would in Pyre (nornir-review#272).
+    """
     cmd = object.__new__(TranslateControlPointCommand)
     cmd._transform_controller = controller  # type: ignore[assignment]
-    cmd._selected_point_set = {5, 3}  # type: ignore[assignment]
-    cmd._command_points = {5, 3}
-    cmd.HighlightedPointIndex = highlighted  # type: ignore[attr-defined]
+    cmd._selected_point_set = set(command_points)  # type: ignore[assignment]
+    cmd._command_points = set(command_points)
     cmd._edit_space_for_translate = lambda: edit_space  # type: ignore[method-assign]
     return cmd
 
@@ -160,9 +163,9 @@ class TestControlPointCommandNudge(unittest.TestCase):
         self.assertEqual((args[1], args[2]), (expected[1], expected[0]))
         self.assertEqual(kwargs, {"space": edit_space})
 
-    def test_no_highlighted_point_does_nothing(self) -> None:
+    def test_no_command_points_does_nothing(self) -> None:
         controller = _RecordingController()
-        cmd = _control_point_command(controller, Space.Source, highlighted=None)
+        cmd = _control_point_command(controller, Space.Source, command_points=frozenset())
         cmd.on_key_down(QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Up, Qt.KeyboardModifier.NoModifier))
         self.assertEqual(controller.calls, [])
 

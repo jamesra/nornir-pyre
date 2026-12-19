@@ -222,7 +222,7 @@ class TranslateControlPointCommand(NavigationCommandBase):
     def on_key_down(self, event: QKeyEvent):
         """Nudge the selected points with the arrow keys (see arrow_key_nudge_yx)."""
         nudge_yx = arrow_key_nudge_yx(event)
-        if nudge_yx is None or self.HighlightedPointIndex is None:  # type: ignore[attr-defined]
+        if nudge_yx is None or not self._command_points:
             return
 
         dy, dx = self._edit_delta(np.asarray(nudge_yx, dtype=np.float64))

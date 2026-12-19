@@ -15,6 +15,8 @@ Pyre shows new sections once after each upgrade (**Help → What's New** shows t
 
 ## 1.8.19 — not yet released
 
+- **Fix: arrow keys nudge control points while you drag them.** Pressing an arrow key during a control-point drag raised an error instead of moving the points. It now moves them one pixel per press, five with **Shift** and 25 with **Ctrl**, as the rigid translate does.
+<!-- 2026-12-19, improvement loop cat 13 (nornir-review#272). TranslateControlPointCommand.on_key_down read self.HighlightedPointIndex, which the command never defines (only ImageTransformViewPanel has _HighlightedPointIndex); the guard now checks self._command_points. -->
 - **Fix: Settings with accented or non-Latin folder names are kept.** When a remembered folder or image path held a character such as **ü**, **μ** or **顕**, saving the settings failed or wrote a file Pyre could not read back, so Pyre started with default settings. Settings are now saved as UTF-8, and a save that fails part way keeps the previous settings file.
 <!-- 2026-12-19, improvement loop cat 13. persistence.save_app_settings wrote with the locale code page (cp1252) while pyre.container reads UTF-8; now UTF-8 to settings.json.tmp, then os.replace. -->
 - **Stos Directory: = and - step the list, Shift steps ten.** **=** loads the previous transform and **-** the next; with **Shift** they move ten rows (**Shift+=** is the **+** key). Before, the **+** key moved only one row up and could not jump ten. Numeric keypad **+** / **-** still step one row up / down, ten with **Shift**.
