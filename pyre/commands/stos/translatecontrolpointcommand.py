@@ -192,10 +192,14 @@ class TranslateControlPointCommand(NavigationCommandBase):
         delta = self._edit_delta(world_point - self._translate_origin)
         self._translate_origin = world_point
 
+        self._move_command_points(delta)
+
+    def _move_command_points(self, delta_yx: NDArray[np.floating]) -> None:
+        """MovePoint the command points by (dy, dx), adopt any remapped indices and repaint."""
         new_selected_indicies = self._transform_controller.MovePoint(
             list(self._command_points),
-            delta[1],
-            delta[0],
+            delta_yx[1],
+            delta_yx[0],
             space=self._edit_space_for_translate(),
         )
 
@@ -222,16 +226,10 @@ class TranslateControlPointCommand(NavigationCommandBase):
     def on_key_down(self, event: QKeyEvent):
         """Nudge the selected points with the arrow keys (see arrow_key_nudge_yx)."""
         nudge_yx = arrow_key_nudge_yx(event)
-        if nudge_yx is None or not self._command_points:
+        if nudge_yx is None:
             return
 
-        dy, dx = self._edit_delta(np.asarray(nudge_yx, dtype=np.float64))
-        self._transform_controller.MovePoint(
-            list(self._command_points),
-            dx,
-            dy,
-            space=self._edit_space_for_translate(),
-        )
+        self._move_command_points(self._edit_delta(np.asarray(nudge_yx, dtype=np.float64)))
 
     def activate(self):
         super().activate()

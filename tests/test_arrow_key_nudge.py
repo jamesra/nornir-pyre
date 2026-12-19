@@ -14,13 +14,14 @@ from __future__ import annotations
 
 import unittest
 from typing import Any
+from unittest import mock
 
 from hypothesis import given, settings
 from hypothesis import strategies as st
 from nornir_imageregistration.transforms import TransformType
 from PyQt6.QtCore import QEvent, Qt
 from PyQt6.QtGui import QKeyEvent
-
+from pyre import common as pyre_common
 from pyre.commands.extensions import arrow_key_nudge_yx
 from pyre.commands.stos.translatecontrolpointcommand import TranslateControlPointCommand
 from pyre.commands.stos.translaterigidcommand import ManipulateRigidTransformCommand
@@ -78,12 +79,16 @@ class _RecordingController:
 
     type: TransformType
 
-    def __init__(self, transform_type: TransformType = TransformType.RIGID) -> None:
+    def __init__(self, transform_type: TransformType = TransformType.RIGID,
+                 remap: dict[int, int] | None = None) -> None:
         self.type = transform_type
         self.calls: list[tuple[str, tuple[Any, ...], dict[str, Any]]] = []
+        self._remap = remap or {}
 
-    def MovePoint(self, *args: Any, **kwargs: Any) -> None:
+    def MovePoint(self, *args: Any, **kwargs: Any) -> list[int]:
+        """Record the call; return the moved indices, remapped as MovePoint may after a re-sort."""
         self.calls.append(("MovePoint", args, kwargs))
+        return [self._remap.get(i, i) for i in args[0]]
 
     def Translate(self, *args: Any, **kwargs: Any) -> None:
         self.calls.append(("Translate", args, kwargs))
@@ -97,6 +102,8 @@ def _control_point_command(controller: _RecordingController, edit_space: Space,
     would in Pyre (nornir-review#272).
     """
     cmd = object.__new__(TranslateControlPointCommand)
+    cmd._parent = mock.Mock()
+    cmd._window_manager = {}  # type: ignore[assignment]  # no peer windows
     cmd._transform_controller = controller  # type: ignore[assignment]
     cmd._selected_point_set = set(command_points)  # type: ignore[assignment]
     cmd._command_points = set(command_points)
@@ -163,11 +170,20 @@ class TestControlPointCommandNudge(unittest.TestCase):
         self.assertEqual((args[1], args[2]), (expected[1], expected[0]))
         self.assertEqual(kwargs, {"space": edit_space})
 
-    def test_no_command_points_does_nothing(self) -> None:
-        controller = _RecordingController()
-        cmd = _control_point_command(controller, Space.Source, command_points=frozenset())
-        cmd.on_key_down(QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Up, Qt.KeyboardModifier.NoModifier))
-        self.assertEqual(controller.calls, [])
+    def test_nudge_adopts_remapped_indices_and_repaints(self) -> None:
+        """MovePoint may remap indices; the next nudge must move the remapped points."""
+        controller = _RecordingController(remap={5: 7, 3: 2})
+        cmd = _control_point_command(controller, Space.Target)
+        up = QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Up, Qt.KeyboardModifier.NoModifier)
+        with mock.patch.object(pyre_common, "repaint_peer_stos_gl_panels") as repaint_peers:
+            cmd.on_key_down(up)
+            self.assertEqual(cmd._selected_point_set, {7, 2})
+            cmd.parent.update.assert_called_once()
+            repaint_peers.assert_called_once()
+
+            controller._remap = {}
+            cmd.on_key_down(up)
+        self.assertEqual(sorted(controller.calls[1][1][0]), [2, 7])
 
 
 class TestRigidCommandNudge(unittest.TestCase):

@@ -154,11 +154,18 @@ class TestPeersAreRepaintedDuringTheDrag(unittest.TestCase):
                                      f'{space} on {view_type} left peers stale')
 
 
+def _drag_source(command: type) -> str:
+    """on_mouse_motion's source, followed by the move helper it ends with, if the command has one."""
+    source = inspect.getsource(command.on_mouse_motion)
+    move = getattr(command, '_move_command_points', None)
+    return source + inspect.getsource(move) if move is not None else source
+
+
 class TestTheRepaintIsLastInTheHandler(unittest.TestCase):
     """The helper pumps the event queue, so a queued motion can re-enter on_mouse_motion."""
 
     def test_the_repaint_follows_the_state_updates(self) -> None:
-        source = inspect.getsource(TranslateControlPointCommand.on_mouse_motion)
+        source = _drag_source(TranslateControlPointCommand)
         repaint_at = source.index('repaint_peer_stos_gl_panels')
         for earlier in ('MovePoint', '_translate_origin = world_point',
                         'self.parent.update()'):
@@ -177,14 +184,12 @@ class TestItMatchesTheRigidPath(unittest.TestCase):
     def test_both_drags_call_the_same_helper(self) -> None:
         for command in (TranslateControlPointCommand, ManipulateRigidTransformCommand):
             with self.subTest(command=command.__name__):
-                source = inspect.getsource(command.on_mouse_motion)
-                self.assertIn('repaint_peer_stos_gl_panels', source)
+                self.assertIn('repaint_peer_stos_gl_panels', _drag_source(command))
 
     def test_both_exclude_the_driving_panel(self) -> None:
         for command in (TranslateControlPointCommand, ManipulateRigidTransformCommand):
             with self.subTest(command=command.__name__):
-                source = inspect.getsource(command.on_mouse_motion)
-                self.assertIn('exclude_gl_panel=self.parent', source)
+                self.assertIn('exclude_gl_panel=self.parent', _drag_source(command))
 
 
 if __name__ == '__main__':
