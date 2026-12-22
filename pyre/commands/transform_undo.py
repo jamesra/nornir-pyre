@@ -10,6 +10,7 @@ from dependency_injector.wiring import Provide, inject
 from numpy.typing import NDArray
 
 from nornir_imageregistration import IRigidTransform, cp
+from pyre.array_host import POINT_UNCHANGED_ATOL_PX, POINT_UNCHANGED_RTOL
 from pyre.interfaces.managers.command_history import ICommandHistory
 
 
@@ -59,7 +60,7 @@ def rigid_state_changed(
     for key, value in before.items():
         other = after[key]
         if isinstance(value, np.ndarray) or isinstance(other, np.ndarray):
-            if not np.allclose(value, other, rtol=1e-5, atol=1e-3):
+            if not np.allclose(value, other, rtol=POINT_UNCHANGED_RTOL, atol=POINT_UNCHANGED_ATOL_PX):
                 return True
         elif value != other:
             return True

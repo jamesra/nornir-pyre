@@ -577,6 +577,8 @@ def _local_forward_jacobian(
     jacobian = np.column_stack(((mapped[1] - mapped[0]) / step, (mapped[2] - mapped[0]) / step))
     scale = float(np.max(np.abs(jacobian)))
     # Folded or collapsed cells: inverting would fling the camera.
+    # PROVISIONAL: 1e-3 relative determinant cutoff has no recorded source; logging det/scale**2 on
+    # folded and normal cells of a real section would settle it.
     if scale == 0.0 or abs(float(np.linalg.det(jacobian))) < 1e-3 * scale * scale:
         return None
     return jacobian

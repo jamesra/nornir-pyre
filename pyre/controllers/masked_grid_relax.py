@@ -25,6 +25,8 @@ from nornir_imageregistration.grid_subdivision import (
 )
 from nornir_imageregistration.transforms.base import IGridTransform
 
+from pyre.settings.app import MASKED_RELAX_MIN_UNMASKED_DEFAULT
+
 if TYPE_CHECKING:
     from pyre.controllers.transformcontroller import TransformController
     from pyre.settings.app import AppSettings
@@ -247,11 +249,11 @@ def _min_unmasked_from_settings(settings: AppSettings = Provide["settings"]) -> 
 
 
 def resolve_min_unmasked() -> float:
-    """Return masked_relax_min_unmasked from AppSettings, or the default 0.25."""
+    """Return masked_relax_min_unmasked from AppSettings, or its declared default."""
     try:
         return _min_unmasked_from_settings()
     except Exception:
-        return 0.25
+        return MASKED_RELAX_MIN_UNMASKED_DEFAULT
 
 
 def grid_model_or_none(controller: TransformController) -> IGridTransform | None:

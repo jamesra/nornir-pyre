@@ -8,6 +8,12 @@ from numpy.typing import NDArray
 import nornir_imageregistration
 from nornir_imageregistration import cp
 
+# np.allclose tolerances for "this point (or rigid parameter) has not moved": edit, undo and
+# registration-result checks all use them. PROVISIONAL: no recorded source; 1e-3 px is far below
+# a visible move, and a check of the smallest deliberate nudge (one arrow-key pixel) would settle it.
+POINT_UNCHANGED_RTOL: float = 1e-5
+POINT_UNCHANGED_ATOL_PX: float = 1e-3
+
 
 def yx_host(mapped: object) -> NDArray[np.floating]:
     """Return a host (y, x) vector from a transform mapping or control-point row.

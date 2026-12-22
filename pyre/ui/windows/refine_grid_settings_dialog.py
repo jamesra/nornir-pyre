@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import (
 
 import nornir_imageregistration.settings
 import pyre.settings
-from pyre.settings.app import AppSettings, GridRefineDefaults
+from pyre.settings.app import AppSettings, GRID_CELL_SIZE_CHOICES, GRID_SPACING_CHOICES, GridRefineDefaults
 from pyre.settings.persistence import save_app_settings
 
 
@@ -46,7 +46,7 @@ class GridDivisionSettingsResult(NamedTuple):
 class ConvertToGridDialog(QDialog):
     """Prompt for grid spacing or grid dimensions when converting to a grid transform."""
 
-    _DEFAULT_SPACINGS: list[int] = [128, 192, 256, 384, 512, 768]
+    _DEFAULT_SPACINGS: tuple[int, ...] = GRID_SPACING_CHOICES
 
     def __init__(self, parent=None, defaults: GridRefineDefaults | None = None, **kwargs):
         super().__init__(parent, **kwargs)
@@ -153,8 +153,8 @@ class RefineGridSettingsDialog(QDialog):
     This is the Qt equivalent of the wx RefineGridSettingsDialog.
     """
 
-    _CELL_SIZES: list[int] = [256, 512, 1024]
-    _CELL_SPACINGS: list[int] = [128, 192, 256, 384, 512, 768]
+    _CELL_SIZES: tuple[int, ...] = GRID_CELL_SIZE_CHOICES
+    _CELL_SPACINGS: tuple[int, ...] = GRID_SPACING_CHOICES
     _fixed_num_iterations: int | None
     _conversion_only: bool
 

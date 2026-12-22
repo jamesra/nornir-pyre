@@ -40,6 +40,8 @@ URL_RE = re.compile(r"^https?://", re.IGNORECASE)
 _ABSOLUTE_PATH = re.compile(r"^([A-Za-z]:|[\\/]{2})")
 ROLES = {0: "control image", 1: "mapped image", 8: "control mask", 9: "mapped mask"}
 SESSION_FILE = "review.json"
+# Download caps and the request timeout protect Pyre from a bad link. PROVISIONAL: set with review
+# mode (ef02f18) without a recorded source; the largest .stos and image the review site serves would settle them.
 _MAX_STOS_BYTES = 16 * 1024 * 1024
 _MAX_IMAGE_BYTES = 4 * 1024 * 1024 * 1024
 _CHUNK = 1024 * 1024

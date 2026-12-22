@@ -35,6 +35,7 @@ from pyre.interfaces.managers.command_history import ICommandHistory
 from pyre.interfaces.viewtype import ViewType
 from pyre.controllers.transformcontroller import TransformController
 from pyre.settings import AppSettings
+from pyre.settings.app import BRUTE_LIMITED_LARGEST_DIMENSION, MASKED_RELAX_MIN_UNMASKED_DEFAULT
 from pyre.space import Space
 from pyre.stos_registration import normalize_rigid_transform_for_pyre_editing, resolve_source_and_target_image_data
 
@@ -252,6 +253,8 @@ def repaint_peer_stos_gl_panels(
         app.processEvents()
 
 
+# PROVISIONAL: refine-rigid search (+/- 7.5 deg in 1 deg steps at 1024 px), commit 1ccded6 with no
+# recorded measurement; a refine-rigid success/time sweep over width, step and size would settle it.
 REFINE_ANGLE_HALF_WIDTH_DEG: float = 7.5
 REFINE_ANGLE_STEP_DEG: float = 1.0
 REFINE_RIGID_LARGEST_DIMENSION: int = 1024
@@ -430,10 +433,6 @@ def RotateTranslateWarpedImage(source_image_key: str,
         target_image_key,
         method if method is not None else settings.method,
     )
-    largestdimension = 2047
-    if LimitImageSize:
-        largestdimension = 818
-
     if source_image_key not in image_manager:
         logger.warning("RotateTranslateWarpedImage missing source image key=%s", source_image_key)
         return
@@ -464,7 +463,7 @@ def RotateTranslateWarpedImage(source_image_key: str,
     if method is not None:
         working_settings.method = method
     if LimitImageSize:
-        working_settings.larget_dimension = largestdimension
+        working_settings.larget_dimension = BRUTE_LIMITED_LARGEST_DIMENSION
     alignRecord = stos.SliceToSliceRigidRegistrationWithPreprocessedImages(source_image_data=warped_image,
                                                                            target_image_data=fixed_image,
                                                                            settings=working_settings,
@@ -654,7 +653,7 @@ def either_roi_is_masked(transform: ITransform,
                          target_controlpoint: PointLike,
                          alignmentArea: AreaLike,
                          source_controlpoint: PointLike | None = None,
-                         min_unmasked: float = 0.25,
+                         min_unmasked: float = MASKED_RELAX_MIN_UNMASKED_DEFAULT,
                          ):
     """Return True when the alignment window has too little unmasked tissue.
 

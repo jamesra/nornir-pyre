@@ -4,6 +4,10 @@ from PyQt6.QtCore import Qt, QEvent
 from PyQt6.QtGui import QMouseEvent, QKeyEvent, QWheelEvent
 from pyre.selection_event_data import InputEvent, InputModifiers
 
+# QWheelEvent.angleDelta units per standard wheel notch: eighths of a degree, 15 degrees per notch
+# (Qt documentation, QWheelEvent::angleDelta).
+QT_ANGLE_DELTA_PER_NOTCH = 120.0
+
 # Roughly one mouse-wheel notch when platforms report pixelDelta instead of angleDelta.
 _PIXEL_DELTA_PER_NOTCH = 15.0
 
@@ -42,9 +46,9 @@ def wheel_scroll_steps(event: QWheelEvent) -> float:
     """
     angle = event.angleDelta()
     if angle.y() != 0:
-        return angle.y() / 120.0
+        return angle.y() / QT_ANGLE_DELTA_PER_NOTCH
     if angle.x() != 0:
-        return angle.x() / 120.0
+        return angle.x() / QT_ANGLE_DELTA_PER_NOTCH
     pixel = event.pixelDelta()
     if pixel.y() != 0:
         return pixel.y() / _PIXEL_DELTA_PER_NOTCH

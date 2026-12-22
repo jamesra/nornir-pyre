@@ -20,6 +20,7 @@ from pyre.interfaces.viewtype import ViewType
 from pyre.container import IContainer
 from pyre.selection_event_data import PointPair
 from pyre import common as pyre_common
+from pyre.array_host import POINT_UNCHANGED_ATOL_PX, POINT_UNCHANGED_RTOL
 from pyre.commands.transform_undo import save_points_undo
 from pyre.settings import AppSettings
 from pyre.views.gltiles import is_rigid_transform
@@ -143,6 +144,8 @@ class TranslateControlPointCommand(NavigationCommandBase):
         mapped = np.asarray(nornir_imageregistration.EnsureNumpyArray(
             self._transform_controller.InverseTransform(probes, extrapolate=True)), dtype=np.float64)
         jacobian = (mapped[1:] - mapped[0]).T
+        # PROVISIONAL: 1e-9 singular-Jacobian cutoff has no recorded source; a scale-relative cutoff
+        # like composite_display's (det < 1e-3 * scale**2) or np.finfo would settle it.
         if np.all(np.isfinite(jacobian)) and abs(np.linalg.det(jacobian)) > 1e-9:
             self._target_to_source_jacobian = jacobian
 
@@ -266,7 +269,7 @@ class TranslateControlPointCommand(NavigationCommandBase):
         # the snapshot taken when the gesture started. Skip no-op click-release.
         current = self._transform_controller.copy_points()
         if (current.shape == self._original_points.shape
-                and not np.allclose(current, self._original_points, rtol=1e-5, atol=1e-3)):
+                and not np.allclose(current, self._original_points, rtol=POINT_UNCHANGED_RTOL, atol=POINT_UNCHANGED_ATOL_PX)):
             save_points_undo(
                 self.history_manager,
                 self._transform_controller.SetPoints,

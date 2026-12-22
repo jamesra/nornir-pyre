@@ -10,12 +10,30 @@ from numpy.typing import NDArray
 import nornir_imageregistration.settings
 from nornir_imageregistration.settings.stos_brute import StosBruteSettings
 
+# PROVISIONAL: default angle search (degrees) carried from the first Pyre releases, no recorded
+# source; a sweep of point-registration success against max angle and step would settle it.
+DEFAULT_SEARCH_MAX_ANGLE_DEG: float = 7.5
+DEFAULT_SEARCH_ANGLE_STEP_DEG: float = 3
+
+# Brute force "limit image size": images are shrunk so the largest side is this many px
+# (commit f45590a, 2013, "Bump the limit on the image Pyre uses for brute force registration").
+BRUTE_LIMITED_LARGEST_DIMENSION: int = 818
+
+# Min unmasked fraction of an alignment window before Space registers it (25%, commit faac95f
+# "Add masked grid relax"; CHANGELOG.user.md "default 25%").
+MASKED_RELAX_MIN_UNMASKED_DEFAULT: float = 0.25
+
+# Choices offered in the grid cell size and grid spacing drop-downs (px); chosen by eye.
+GRID_CELL_SIZE_CHOICES: tuple[int, ...] = (256, 512, 1024)
+GRID_SPACING_CHOICES: tuple[int, ...] = (128, 192, 256, 384, 512, 768)
+
 
 class AngleSearchRange(BaseModel):
-    max_angle: float = 7.5  # Maximum +/- deflection angle to rotate images when searching for the best control point alignment
-    angle_step_size: float = 3  # Number of degrees to step between search angles
+    max_angle: float = DEFAULT_SEARCH_MAX_ANGLE_DEG  # Maximum +/- deflection angle to rotate images when searching for the best control point alignment
+    angle_step_size: float = DEFAULT_SEARCH_ANGLE_STEP_DEG  # Number of degrees to step between search angles
 
-    def __init__(self, max_angle: float = 7.5, angle_step_size: float = 3):
+    def __init__(self, max_angle: float = DEFAULT_SEARCH_MAX_ANGLE_DEG,
+                 angle_step_size: float = DEFAULT_SEARCH_ANGLE_STEP_DEG):
         super().__init__(max_angle=max_angle, angle_step_size=angle_step_size)
 
     @staticmethod
@@ -66,6 +84,8 @@ class ImageAndMaskPath(BaseModel):
 class GridRefineDefaults(BaseModel):
     """Persisted defaults for Convert to refined grid."""
 
+    # PROVISIONAL: defaults from commit 1ccded6 (2026-07-12) with no recorded measurement; a
+    # refine-grid benchmark over cell size, spacing and passes would settle them.
     cell_size: int = 256
     grid_spacing: int = 192
     num_iterations: int = 5
@@ -81,7 +101,7 @@ class GridRefineDefaults(BaseModel):
     # Min unmasked fraction (source AND target alignment window / grid cell).
     # Spacebar registers when both windows meet it; grid points that meet it
     # stay pinned during masked-neighbor relaxation. Default 25%.
-    masked_relax_min_unmasked: float = 0.25
+    masked_relax_min_unmasked: float = MASKED_RELAX_MIN_UNMASKED_DEFAULT
 
     def to_angle_search_range(self) -> AngleSearchRange:
         """Build an AngleSearchRange from the stored angle fields."""
@@ -102,7 +122,7 @@ class BruteSearchDefaults(BaseModel):
     search_scale: bool = True
     try_flipped: bool = True
     min_overlap: float = 0.75
-    largest_dimension: int = 818
+    largest_dimension: int = BRUTE_LIMITED_LARGEST_DIMENSION
 
 
 class StosSettings(BaseModel):

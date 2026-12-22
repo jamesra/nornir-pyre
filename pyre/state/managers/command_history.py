@@ -35,6 +35,8 @@ class CommandHistory(ICommandHistory):
 
         self.History.insert(0, (recoveryfunc, args, kwargs))
 
+        # PROVISIONAL: undo depth of 15 dates from the 2013 initial check-in (f089eb9) with no recorded
+        # reason; the memory of the largest undo entry (a full point-array snapshot) would settle it.
         if len(self.History) > 15:
             del self.History[-1]
 

@@ -49,6 +49,7 @@ from PyQt6.QtCore import Qt, QObject, QEvent, QTimer
 from PyQt6.QtGui import QFontMetrics, QKeyEvent, QColor, QKeySequence, QShortcut, QMouseEvent, QGuiApplication
 
 from nornir_imageregistration.stos_quality import (
+    DEFAULT_MAX_SIDE,
     QualityCache,
     load_quality_cache,
     save_quality_cache,
@@ -863,7 +864,7 @@ class StosFileBrowserWindow(QMainWindow):
                     continue
                 try:
                     cache, _entry, computed = score_stos_into_cache(
-                        folder, path, cache=cache, max_side=2048)
+                        folder, path, cache=cache, max_side=DEFAULT_MAX_SIDE)
                     unsaved = unsaved or computed
                 except Exception as exc:
                     print(f"STOS quality score failed for {path}: {exc}")

@@ -30,12 +30,16 @@ from pyre.space import Space
 
 LEVEL_MIN: float = 0.0
 LEVEL_MAX: float = 255.0
+# Gamma bounds and the smallest min-max span; contrast also feeds registration images
+# (contrasted_permutation_helper). PROVISIONAL: commit eec5666 records no source; Viking's contrast
+# limits would settle the gamma bounds.
 GAMMA_MIN: float = 0.01
 GAMMA_MAX: float = 10.0
 _MIN_SPAN: float = 1e-3
 # Float mosaics from ImagePermutationHelper are ~[0, 1]; contrast UI/shader use 0–255.
 _UNIT_INTERVAL_MAX: float = 1.5
 # Fraction of samples clipped at each end by Auto contrast (Contrast Adjustment "Auto" button).
+# PROVISIONAL: 0.5% has no recorded source; Viking's auto-contrast clip fraction would settle it.
 AUTO_MIN_PERCENTILE: float = 0.005
 AUTO_MAX_PERCENTILE: float = 0.005
 # Auto gamma limits and how close the median may sit to min/max, as in Viking's CrushInfo.AutoGamma.

@@ -55,6 +55,7 @@ from pyre.selection_event_data import PointPair
 from pyre.qt_eventmanager import qt_post_to_main
 from pyre.registration_job import get_registration_job_runner
 from . import masked_grid_relax
+from pyre.array_host import POINT_UNCHANGED_ATOL_PX, POINT_UNCHANGED_RTOL
 from pyre.array_host import yx_host as _mapped_yx_host
 from pyre.controllers.alignment_payload import (
     HostImagePayload,
@@ -344,7 +345,12 @@ def host_transform_snapshot(
     return clone  # type: ignore[return-value]
 
 
+# Virtual corner points sit this fraction of the image size outside each corner, and a source-anchored
+# corner is skipped within this many target px of one already added. Both enter the saved transform.
+# PROVISIONAL: no recorded source (commit e342ca5); comparing mesh edge error on sections with corner
+# points at several margins would settle them.
 _VIRTUAL_CORNER_MARGIN = 0.25
+_VIRTUAL_CORNER_DEDUP_PX = 50
 
 
 def _compute_virtual_corner_pairs(
@@ -398,13 +404,19 @@ def _compute_virtual_corner_pairs(
             continue
         ty, tx = float(target_yx[0, 0]), float(target_yx[0, 1])
         # Skip if near an already-added target-anchored corner
-        if any(abs(p[0] - ty) < 50 and abs(p[1] - tx) < 50 for p in pairs):
+        if any(abs(p[0] - ty) < _VIRTUAL_CORNER_DEDUP_PX and abs(p[1] - tx) < _VIRTUAL_CORNER_DEDUP_PX
+               for p in pairs):
             continue
         pairs.append(np.array([ty, tx, sy, sx], dtype=np.float64))
 
     if not pairs:
         return None
     return np.vstack([p.reshape(1, 4) for p in pairs])
+
+
+# Image shape assumed for a new mesh transform when no image is loaded.
+# PROVISIONAL: no recorded source; deriving it from the loaded images (or refusing without them) would settle it.
+_DEFAULT_MESH_IMAGE_SHAPE = (512, 512)
 
 
 def CreateDefaultTransform(transform_type: nornir_imageregistration.transforms.TransformType,
@@ -431,10 +443,10 @@ def CreateDefaultMeshTransform(FixedShape=None, WarpedShape=None):
     # WarpedSize = Utils.Images.GetImageSize(WarpedImageFullPath)
 
     if FixedShape is None:
-        FixedShape = (512, 512)
+        FixedShape = _DEFAULT_MESH_IMAGE_SHAPE
 
     if WarpedShape is None:
-        WarpedShape = (512, 512)
+        WarpedShape = _DEFAULT_MESH_IMAGE_SHAPE
 
     return nornir_imageregistration.transforms.factory.CreateRigidMeshTransform(target_image_shape=FixedShape,
                                                                                 source_image_shape=WarpedShape,
@@ -2323,7 +2335,7 @@ class TransformController:
             self.__OnAlignmentAppliedListeners.invoke(point_id, False, "NaN peak")
             return
         current = _mapped_yx_host(self.GetFixedPoint(index))
-        if not np.allclose(current, snapshot_target, rtol=1e-5, atol=1e-3):
+        if not np.allclose(current, snapshot_target, rtol=POINT_UNCHANGED_RTOL, atol=POINT_UNCHANGED_ATOL_PX):
             _logger.info("Alignment for point id %s discarded because the point moved", point_id)
             self.__OnAlignmentAppliedListeners.invoke(point_id, False, "point moved since snapshot")
             return
@@ -2567,7 +2579,7 @@ class TransformController:
                 "Masked grid relax result shape %s != live %s; discarding",
                 updated.shape, current.shape)
             return
-        if np.allclose(updated, current, rtol=1e-5, atol=1e-3):
+        if np.allclose(updated, current, rtol=POINT_UNCHANGED_RTOL, atol=POINT_UNCHANGED_ATOL_PX):
             return
 
         if undo_points is not None:
@@ -2578,7 +2590,7 @@ class TransformController:
                 _logger.warning("Could not save undo state for masked grid relax", exc_info=True)
 
         changed = np.flatnonzero(
-            np.any(~np.isclose(updated, current, rtol=1e-5, atol=1e-3), axis=1))
+            np.any(~np.isclose(updated, current, rtol=POINT_UNCHANGED_RTOL, atol=POINT_UNCHANGED_ATOL_PX), axis=1))
         if changed.size == 0:
             return
 
@@ -2625,7 +2637,7 @@ class TransformController:
             current = self.copy_points()
             if (
                 current.shape == snapshot.shape
-                and np.allclose(current, snapshot, rtol=1e-5, atol=1e-3)
+                and np.allclose(current, snapshot, rtol=POINT_UNCHANGED_RTOL, atol=POINT_UNCHANGED_ATOL_PX)
             ):
                 return
             from pyre.commands.transform_undo import save_points_undo_to_history

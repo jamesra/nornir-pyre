@@ -21,6 +21,8 @@ from nornir_imageregistration.settings.stos_brute import StosBruteSettings
 from pyre.settings.app import (
     AngleSearchRange,
     AppSettings,
+    GRID_CELL_SIZE_CHOICES,
+    GRID_SPACING_CHOICES,
     GridRefineDefaults,
     PointRegistrationSettings,
     UISettings,
@@ -31,8 +33,8 @@ from pyre.settings.persistence import save_app_settings
 class TransformsSettingsDialog(QDialog):
     """Edit Rigid, Grid, and Point/Mesh registration defaults on AppSettings."""
 
-    _CELL_SIZES: list[int] = [256, 512, 1024]
-    _CELL_SPACINGS: list[int] = [128, 192, 256, 384, 512, 768]
+    _CELL_SIZES: tuple[int, ...] = GRID_CELL_SIZE_CHOICES
+    _CELL_SPACINGS: tuple[int, ...] = GRID_SPACING_CHOICES
     _ALIGNMENT_AREAS: list[int] = [64, 128, 256, 512]
 
     def __init__(self, settings: AppSettings, parent: QWidget | None = None) -> None:
