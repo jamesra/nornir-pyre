@@ -53,15 +53,20 @@ class AngleSearchRange(BaseModel):
         return iter(self.angle_range)
 
 
+# Point alignment window side, px. One value for settings built in code and for saved JSON that lacks the field
+# (James, 2026-12-22, review q002323: 256, the value new settings have always had).
+DEFAULT_POINT_ALIGNMENT_AREA: int = 256
+
+
 class PointRegistrationSettings(BaseModel):
-    alignment_area: int = 128
+    alignment_area: int = DEFAULT_POINT_ALIGNMENT_AREA
     angle_search_range: AngleSearchRange = AngleSearchRange.zero()  # field(default_factory=AngleSearchRange)
     # When True a log-polar estimate appends an angle to angle_search_range, so the
     # search is no longer limited to the angles configured above. Off by default:
     # single-point registration must search only the angles configured here.
     estimate_angle: bool = False
 
-    def __init__(self, alignment_area: int = 256, angle_search_range: AngleSearchRange = AngleSearchRange.zero(),
+    def __init__(self, alignment_area: int = DEFAULT_POINT_ALIGNMENT_AREA, angle_search_range: AngleSearchRange = AngleSearchRange.zero(),
                  estimate_angle: bool = False):
         super().__init__(alignment_area=alignment_area, angle_search_range=angle_search_range,
                          estimate_angle=estimate_angle)
