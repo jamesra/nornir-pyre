@@ -15,6 +15,9 @@ Pyre shows new sections once after each upgrade (**Help → What's New** shows t
 
 ## 1.8.21 — not yet released
 
+- **Fix: the Composite image no longer streaks off to infinity past the edge of a mesh.** Beyond the outermost control points the image continues smoothly from the nearby points instead of stretching into long bands.
+<!-- 2026-12-24. Outside the hull, nornir_imageregistration hull_extrapolation used each hull triangle's own affine; a sliver hull triangle (nearly collinear source points) on RC2 148-147 had scale 85,000 and threw the texture to ~3e8 px. Now: the mesh value at the nearest hull point plus the offset through the linear part of an affine fitted to the edge's 1-ring of control points. Exact on the hull, exact for global affines. Also used by assembly out-of-hull pixels. -->
+
 ## 1.8.20 — 2026-12-24
 
 - **Fix: M centers Source and Composite on the same tissue as the panel you pressed it in.** **M** keeps the view's center, but Source and Composite could land a few to over a hundred pixels away where the alignment bends. They now center on the point that the Composite actually draws there.

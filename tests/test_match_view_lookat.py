@@ -13,8 +13,11 @@ import numpy as np
 from nornir_imageregistration.transforms.meshwithrbffallback import MeshWithRBFFallback
 
 from pyre.controllers.transformcontroller import TransformController
+from pyre.mesh_hull_affine import (
+    _FORWARD_INVERSE_TOLERANCE as LOOKAT_REFINE_TOLERANCE_PX,
+)
 from pyre.space import Space
-from pyre.views.composite_display import LOOKAT_REFINE_TOLERANCE_PX, camera_lookat_from_target_space
+from pyre.views.composite_display import camera_lookat_from_target_space
 
 GRID_SIDE = 9
 GRID_SPACING_PX = 100.0
