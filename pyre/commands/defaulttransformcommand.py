@@ -14,6 +14,7 @@ import nornir_imageregistration
 from nornir_imageregistration.transforms import IControlPointEdit, IControlPoints
 from nornir_imageregistration.transforms.transform_type import TransformType
 from nornir_imageregistration.transforms import ConvertTransform
+from pyre.array_host import yx_host
 from pyre.commands.commandexceptions import RequiresSelectionError
 from pyre.interfaces import ControlPointAction, SetSelectionCallable
 from pyre.observable import ObservableSet, SetOperation
@@ -115,6 +116,17 @@ class DefaultTransformCommand(NavigationCommandBase):
                 raise ValueError("Cannot replace the selected points set, subscribers would be broken")
 
         self._selected_points = value
+
+    def _match_views_target_point(self) -> nornir_imageregistration.PointLike:
+        """Return the Target-space point the 'M' key centres every view on.
+
+        With exactly one control point selected, that point; otherwise this view's centre.
+        """
+        if self._selected_points is not None and len(self._selected_points) == 1:
+            (index,) = self._selected_points
+            if 0 <= index < self._transform_controller.points.shape[0]:
+                return yx_host(self._transform_controller.GetFixedPoint(index))
+        return super()._match_views_target_point()
 
     @property
     def search_radius(self) -> float:

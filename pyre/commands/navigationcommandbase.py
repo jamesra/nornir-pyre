@@ -524,6 +524,15 @@ class NavigationCommandBase(UICommandBase, abc.ABC):
         finally:
             e.accept()
 
+    def _match_views_target_point(self) -> nornir_imageregistration.PointLike:
+        """Return the Target-space point the 'M' key centres every view on: this view's centre."""
+        return target_space_lookat_for_stos_view(
+            self.camera,
+            self._transform_controller,
+            self.space,
+            self._view_type(),
+        )
+
     def on_key_down(self, e: QKeyEvent):
         keycode = e.key()
 
@@ -563,14 +572,9 @@ class NavigationCommandBase(UICommandBase, abc.ABC):
         # elif keycode == Qt.Key.Key_F1:
         #    self._image_transform_view.Debug = not self._image_transform_view.Debug
         elif symbol == 'm':
-            # Match Source / Target / Composite to this window's center + scale.
+            # Match Source / Target / Composite to one point at this window's scale.
             # Canonical sync space is Target (control); each panel converts for its camera.
-            look_at = target_space_lookat_for_stos_view(
-                self.camera,
-                self._transform_controller,
-                self.space,
-                self._view_type(),
-            )
+            look_at = self._match_views_target_point()
             config = pyre.state.get_current_stos_config()
             if config is not None:
                 config.WindowsLookAtFixedPoint(look_at, self.camera.scale)

@@ -48,7 +48,7 @@ Keyboard Controls
 Navigation:
     * W, A, S, D: Pan the view
     * Page Up / Page Down: Zoom out / zoom in
-    * M: Match the Source, Target, and Composite windows to this window's view center and zoom
+    * M: Match the Source, Target, and Composite windows to this window's zoom, centered on the selected control point (when exactly one is selected) or on this window's view center
 
 Display:
     * L: Show or hide transform mesh lines in this window

@@ -1,10 +1,13 @@
-"""release/announce_pyre_release.py: brief top post, one reply with the changelog in Slack mrkdwn."""
+"""release/announce_pyre_release.py: brief top post, one reply with the changelog in Slack mrkdwn, for the bot to post."""
 
 from __future__ import annotations
 
 import importlib.util
+import io
+import sys
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
 from types import ModuleType
 from unittest.mock import patch
@@ -55,34 +58,16 @@ class TestAnnouncePyreRelease(unittest.TestCase):
         self.assertIn("*Pyre 1.8.20 (Windows installer)*", reply)
         self.assertIn("• Versioned installer: `Pyre-1.8.20-Setup.exe`", reply)
 
-    def _run(self, history: list[dict]) -> list[tuple[str, dict]]:
-        calls: list[tuple[str, dict]] = []
-
-        def fake(method: str, token: str, payload: dict, form: bool = False) -> dict:
-            calls.append((method, payload))
-            if method == "conversations.history":
-                return {"ok": True, "messages": history}
-            return {"ok": True, "ts": "111.222"}
-
+    def test_prints_the_top_post_then_the_reply(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             notes = Path(tmp) / "notes.md"
             notes.write_text(_NOTES, encoding="utf-8")
-            with patch.object(self.announce, "_slack", fake), patch.dict("os.environ", {"SLACK_BOT_TOKEN": "t"}):
-                self.announce.main(["--tag", "pyre-1.8.20", "--notes-file", str(notes), "--channel", "C1"])
-        return calls
-
-    def test_posts_one_top_message_and_one_thread_reply(self) -> None:
-        posts = [p for m, p in self._run([]) if m == "chat.postMessage"]
-        self.assertEqual(2, len(posts))
-        self.assertNotIn("thread_ts", posts[0])
-        self.assertEqual("111.222", posts[1]["thread_ts"])
-
-    def test_an_announced_release_is_not_posted_again(self) -> None:
-        version = self.announce.version_from_tag("pyre-1.8.20")
-        top = self.announce.top_post_text(version, self.announce.release_url("pyre-1.8.20"))
-        calls = self._run([{"text": top, "bot_id": "B1"}])
-        self.assertEqual([], [m for m, _ in calls if m == "chat.postMessage"])
-
+            out = io.StringIO()
+            with redirect_stdout(out), patch.object(sys.stdout, "reconfigure", create=True):
+                self.announce.main(["--tag", "pyre-1.8.20", "--notes-file", str(notes)])
+        top, reply = out.getvalue().strip().split(self.announce.REPLY_SEPARATOR)
+        self.assertEqual(self.announce.top_post_text("1.8.20", self.announce.release_url("pyre-1.8.20")), top)
+        self.assertEqual(self.announce.markdown_to_slack(_NOTES), reply)
 
 if __name__ == "__main__":
     unittest.main()

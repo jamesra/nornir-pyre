@@ -8,14 +8,17 @@ because the two directions interpolate over different triangulations.
 from __future__ import annotations
 
 import unittest
+from unittest import mock
 
 import numpy as np
 from nornir_imageregistration.transforms.meshwithrbffallback import MeshWithRBFFallback
-
+from pyre.commands.defaulttransformcommand import DefaultTransformCommand
+from pyre.commands.navigationcommandbase import NavigationCommandBase
 from pyre.controllers.transformcontroller import TransformController
 from pyre.mesh_hull_affine import (
     _FORWARD_INVERSE_TOLERANCE as LOOKAT_REFINE_TOLERANCE_PX,
 )
+from pyre.observable import ObservableSet
 from pyre.space import Space
 from pyre.views.composite_display import camera_lookat_from_target_space
 
@@ -60,6 +63,32 @@ class TestMatchViewLookat(unittest.TestCase):
         controller = TransformController(_bent_mesh())
         point = np.array([350.0, 420.0])
         np.testing.assert_array_equal(point, camera_lookat_from_target_space(controller, point, Space.Target))
+
+
+class TestMatchViewsUsesTheSelectedPoint(unittest.TestCase):
+    """With one control point selected, M centres the views on it instead of the view centre."""
+
+    VIEW_CENTRE = np.array([-1.0, -1.0])
+
+    def _command(self, selected: set[int]) -> DefaultTransformCommand:
+        command = object.__new__(DefaultTransformCommand)
+        command._transform_controller = TransformController(_bent_mesh())
+        command._selected_points = ObservableSet(selected)
+        return command
+
+    def _match_point(self, selected: set[int]) -> np.ndarray:
+        command = self._command(selected)
+        with mock.patch.object(NavigationCommandBase, '_match_views_target_point', return_value=self.VIEW_CENTRE):
+            return np.asarray(command._match_views_target_point())
+
+    def test_one_selected_point_is_the_centre(self) -> None:
+        index = 12
+        expected = _bent_mesh().TargetPoints[index]
+        np.testing.assert_array_equal(expected, self._match_point({index}))
+
+    def test_no_selection_or_several_use_the_view_centre(self) -> None:
+        np.testing.assert_array_equal(self.VIEW_CENTRE, self._match_point(set()))
+        np.testing.assert_array_equal(self.VIEW_CENTRE, self._match_point({3, 4}))
 
 
 if __name__ == '__main__':
