@@ -33,6 +33,9 @@ hiddenimports = [
     "nornir_shared",
     "nornir_shared.misc",
     "nornir_pools",
+    # nornir_pools imports it inside the worker initializer, so PyInstaller cannot see it; without it every
+    # pool worker runs BLAS on all cores.
+    "threadpoolctl",
     "nornir_imageregistration",
     "nornir_buildmanager",
     "PIL",

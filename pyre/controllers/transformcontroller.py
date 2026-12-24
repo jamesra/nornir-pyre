@@ -1200,6 +1200,10 @@ class TransformController:
         """Deliver the coalesced OnChange notification queued by FireOnChangeEvent."""
         # Reset first so a change triggered *by* a listener queues a fresh pass instead of
         # being dropped, and so an exception in a listener cannot leave the flag stuck.
+        if not self._change_event_pending:
+            # notify_views_now delivered this change already (it clears the flag); a second pass would
+            # rebuild every tile mesh again for the same points.
+            return
         self._change_event_pending = False
         if not self.freeze_composite_display_during_point_drag():
             self._clear_composite_display_cache()
@@ -1486,6 +1490,11 @@ class TransformController:
             self.notify_views_now()
 
         def _prewarm() -> None:
+            # The prewarm thread runs one task at a time and each solve takes seconds on a large mesh, so
+            # tasks queued behind a newer edit are dropped here instead of solving a superseded point set.
+            if generation != self._rbf_prewarm_generation:
+                _logger.debug("Skipping superseded RBF prewarm gen=%d", generation)
+                return
             built: object | None = None
             try:
                 if callable(builder):

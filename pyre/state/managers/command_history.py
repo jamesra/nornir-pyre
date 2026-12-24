@@ -4,7 +4,11 @@ Created on Apr 10, 2013
 @author: u0388504
 """
 
+import logging
+
 from pyre.interfaces.managers.command_history import ICommandHistory
+
+_logger = logging.getLogger(__name__)
 
 
 class CommandHistory(ICommandHistory):
@@ -41,12 +45,28 @@ class CommandHistory(ICommandHistory):
             del self.History[-1]
 
     def Undo(self):
-        self.HistoryIndex -= 1
+        """Restore the state saved before the newest change not yet undone; each press goes one step back.
+
+        History[0] is the newest entry, and each entry holds the state from before its change.
+        HistoryIndex counts the entries already undone.
+        """
+        if self.HistoryIndex >= len(self.History):
+            _logger.info("Nothing left to undo (%d entries)", len(self.History))
+            return
         self.RestoreState(self.HistoryIndex)
+        self.HistoryIndex += 1
 
     def Redo(self):
-        self.HistoryIndex += 1
-        self.RestoreState(self.HistoryIndex)
+        """Reapply the most recently undone change, when its result is in the history.
+
+        The state after change k is the state saved before change k-1, i.e. History[k-1]. The newest
+        change's result is not saved anywhere, so it cannot be redone.
+        """
+        if self.HistoryIndex < 2:
+            _logger.info("Nothing to redo")
+            return
+        self.HistoryIndex -= 1
+        self.RestoreState(self.HistoryIndex - 1)
 
     def RestoreState(self, index=None):
         """Replace current points with points from undo history"""
@@ -62,7 +82,7 @@ class CommandHistory(ICommandHistory):
         if index >= len(self.History):
             index = len(self.History) - 1
 
-        print("Restore State #" + str(index))
+        _logger.info("Restore state #%d", index)
 
         (recoveryfunction, args, kwargs) = self.History[index]
 

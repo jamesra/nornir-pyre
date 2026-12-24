@@ -576,6 +576,9 @@ class NavigationCommandBase(UICommandBase, abc.ABC):
                 config.WindowsLookAtFixedPoint(look_at, self.camera.scale)
 
         elif symbol == 'z' and e.modifiers() & Qt.KeyboardModifier.ControlModifier:
+            # A Spacebar batch saves its undo entry when its queue ends; cancelling ends it now, so this
+            # Ctrl+Z undoes the batch and no queued alignment moves points after the undo.
+            self._transform_controller.cancel_point_registrations()
             self.history_manager.Undo()
         elif symbol in ('x', 'y') and e.modifiers() & Qt.KeyboardModifier.ControlModifier:
             self.history_manager.Redo()
