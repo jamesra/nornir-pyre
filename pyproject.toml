@@ -8,7 +8,7 @@ include = ["pyre", "pyre.*"]
 
 [project]
 name = "pyre"
-version = "1.8.19"
+version = "1.8.20"
 authors = [
     { name = "James Anderson", email = "James.R.Anderson@utah.edu" },
 ]

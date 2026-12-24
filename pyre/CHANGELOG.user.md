@@ -13,7 +13,9 @@ Notes for whoever updates this file. Comments like this one are not shown in Pyr
 Curated notes for **end users** of the Windows installer (not a full developer git log).
 Pyre shows new sections once after each upgrade (**Help → What's New** shows them anytime).
 
-## 1.8.19 — not yet released
+## 1.8.20 — not yet released
+
+## 1.8.19 — 2026-12-23
 
 - **Fix: Ctrl+Z steps back one change per press, including Spacebar registrations.** Each **Ctrl+Z** now undoes the next older change instead of repeating the newest one. Pressing **Ctrl+Z** while Spacebar alignments are still queued cancels the rest and undoes the whole batch, so no queued alignment moves points after the undo. **Ctrl+Y** reapplies undone changes, except the most recent change.
 <!-- 2026-12-23. CommandHistory.Undo decremented HistoryIndex and RestoreState clamped it to 0, so every press restored History[0]. The Spacebar batch entry was pushed only when the queue went idle. -->
