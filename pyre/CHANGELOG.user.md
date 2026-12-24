@@ -13,7 +13,9 @@ Notes for whoever updates this file. Comments like this one are not shown in Pyr
 Curated notes for **end users** of the Windows installer (not a full developer git log).
 Pyre shows new sections once after each upgrade (**Help → What's New** shows them anytime).
 
-## 1.8.20 — not yet released
+## 1.8.21 — not yet released
+
+## 1.8.20 — 2026-12-24
 
 - **Fix: M centers Source and Composite on the same tissue as the panel you pressed it in.** **M** keeps the view's center, but Source and Composite could land a few to over a hundred pixels away where the alignment bends. They now center on the point that the Composite actually draws there.
 <!-- 2026-12-23. camera_lookat_from_target_space used InverseTransform; Composite draws via Transform, and the two interpolate over different triangulations. RC2 148-147: plain round trip p90 12.6 px, p99 76 px, max 125 px; fixed-point refinement (8 steps, best kept) p90 0.000, p99 3.7 px. -->
