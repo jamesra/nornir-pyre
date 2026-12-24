@@ -13,7 +13,9 @@ Notes for whoever updates this file. Comments like this one are not shown in Pyr
 Curated notes for **end users** of the Windows installer (not a full developer git log).
 Pyre shows new sections once after each upgrade (**Help → What's New** shows them anytime).
 
-## 1.8.21 — not yet released
+## 1.8.22 — not yet released
+
+## 1.8.21 — 2026-12-24
 
 - **Fix: Space keeps the point selected when you work in the Composite window.** After Space aligns a single selected point, that point is selected again when the alignment finishes, if you haven't picked another point and it is still on screen, so you can press Space again. The on-screen check measured the Composite window in the wrong coordinates, so where the two sections sit far apart in their images the point was treated as off screen and left unselected.
 <!-- 2026-12-24. control_point_visible_in_stos_views tested Composite mesh glyphs (TargetPoints) against the Composite camera's source-space VisibleImageBoundingBox; now uses resolve_composite_display_draw_params bounds when composite_uses_display_space. -->
