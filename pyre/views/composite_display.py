@@ -716,4 +716,46 @@ def camera_lookat_from_target_space(
         extent = max(extent, float(width), float(height))
     if float(np.max(np.abs(finite))) > extent * 100.0:
         return point.copy()
-    return finite
+    return _refine_source_for_target(transform_controller, point, finite)
+
+
+# A source camera center whose forward transform lands this close to the requested target point is
+# exact on screen at any zoom Pyre shows (full-resolution pixels).
+LOOKAT_REFINE_TOLERANCE_PX = 0.5
+# Fixed-point steps for _refine_source_for_target. On RC2 148-147 (1148-point mesh, 4000 random target
+# points) the plain inverse missed by p90 12.6 px / p99 76 px; after 8 steps p90 was 0.000 and p99 3.7 px
+# (scratchpad roundtrip.py, 2026-12-23). Points in folds do not converge; the best estimate is kept.
+LOOKAT_REFINE_MAX_STEPS = 8
+
+
+def _refine_source_for_target(
+        transform_controller: TransformController,
+        target_yx: NDArray[np.floating],
+        source_yx: NDArray[np.floating],
+) -> NDArray[np.floating]:
+    """Return the source point whose forward transform lands closest to *target_yx*.
+
+    InverseTransform and Transform interpolate over different triangulations (target points and
+    source points), so InverseTransform's answer, sent back through Transform as the Composite panel
+    draws, can land tens of pixels off where the mesh bends. Each step moves the estimate by the
+    inverse-mapped miss. The closest estimate found is returned, so this is never worse than
+    *source_yx*.
+    """
+    inverse_of_target = source_yx
+    best = source_yx
+    best_miss = np.inf
+    estimate = source_yx
+    for _ in range(LOOKAT_REFINE_MAX_STEPS + 1):
+        landed = _finite_yx(_ui_transform_point(transform_controller, True, estimate))
+        if landed is None:
+            break
+        miss = float(np.hypot(*(landed - target_yx)))
+        if miss < best_miss:
+            best, best_miss = estimate, miss
+        if miss <= LOOKAT_REFINE_TOLERANCE_PX:
+            break
+        back = _finite_yx(_ui_transform_point(transform_controller, False, landed))
+        if back is None:
+            break
+        estimate = estimate + (inverse_of_target - back)
+    return np.asarray(best, dtype=np.float64).copy()
