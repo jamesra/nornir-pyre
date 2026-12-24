@@ -4,12 +4,16 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Protocol
 
+import nornir_imageregistration
 import numpy as np
 from numpy.typing import NDArray
 
-import nornir_imageregistration
 from pyre.interfaces.viewtype import ViewType
 from pyre.space import Space
+from pyre.views.composite_display import (
+    composite_uses_display_space,
+    resolve_composite_display_draw_params,
+)
 
 if TYPE_CHECKING:
     from pyre.controllers.transformcontroller import TransformController
@@ -26,11 +30,18 @@ def point_yx_in_camera_view(
         camera: Camera,
 ) -> bool:
     """True when world *point_yx* lies inside *camera*'s visible image bounding box."""
+    return point_yx_in_rectangle(point_yx, camera.VisibleImageBoundingBox)
+
+
+def point_yx_in_rectangle(
+        point_yx: NDArray[np.floating],
+        bounds: nornir_imageregistration.Rectangle,
+) -> bool:
+    """True when finite *point_yx* lies inside *bounds*."""
     yx = np.asarray(point_yx, dtype=np.float64).reshape(-1)
     if yx.size < 2 or not np.all(np.isfinite(yx[:2])):
         return False
-    bbox = camera.VisibleImageBoundingBox
-    return bool(nornir_imageregistration.Rectangle.contains(bbox, yx[:2]))
+    return bool(nornir_imageregistration.Rectangle.contains(bounds, yx[:2]))
 
 
 def control_point_visible_in_stos_views(
@@ -69,6 +80,11 @@ def control_point_visible_in_stos_views(
         points = ControlPointMap.tweened_points(controller, space, view_type)
         if index < 0 or index >= int(points.shape[0]):
             continue
-        if point_yx_in_camera_view(points[index], camera):
+        if composite_uses_display_space(controller, view_type):
+            # Mesh/grid Composite glyphs are in target display space; its camera box is in source space.
+            _, bounds = resolve_composite_display_draw_params(camera, controller, camera.window_size)
+            if point_yx_in_rectangle(points[index], bounds):
+                return True
+        elif point_yx_in_camera_view(points[index], camera):
             return True
     return not saw_visible_window
