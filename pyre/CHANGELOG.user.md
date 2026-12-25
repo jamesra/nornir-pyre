@@ -13,7 +13,9 @@ Notes for whoever updates this file. Comments like this one are not shown in Pyr
 Curated notes for **end users** of the Windows installer (not a full developer git log).
 Pyre shows new sections once after each upgrade (**Help → What's New** shows them anytime).
 
-## 1.8.26 — not yet released
+## 1.8.27 — not yet released
+
+## 1.8.26 — 2026-12-24
 
 - **Fix: control points near a tear keep their triangles.** A point on a narrow piece of tissue, for example between two branches of a tear, could be left with no triangles, so the image around it was not drawn. Every triangle that can be drawn without crossing a tear now is.
 <!-- 2026-12-24. The refill worked inward from the outline of the hole and never reached a point whose triangles were all cut (RC2 148-147 vertex 845). Now a greedy triangulation over all corners of each part of the hole. -->
