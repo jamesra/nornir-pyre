@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+import itertools
 import os
 import tempfile
 import unittest
@@ -56,6 +57,21 @@ def _cut(model: object, *tears: Tear) -> CutMesh:
     simplices = display_simplices(model)
     assert simplices is not None
     return cut_mesh(*host_control_points(model), simplices, tears)
+
+
+def _wound(points: NDArray[np.floating], simplices: NDArray[np.integer]) -> NDArray[np.integer]:
+    simplices = np.array(simplices)
+    backward = _signed_double_areas(points, simplices) < 0
+    simplices[backward] = simplices[backward][:, ::-1]
+    return simplices
+
+
+def _inside(triangles: NDArray[np.floating], points: NDArray[np.floating]) -> NDArray[np.bool_]:
+    """(P, T) True where a point is in a triangle of either winding."""
+    edges = np.roll(triangles, -1, axis=1) - triangles
+    offset = points[:, np.newaxis, np.newaxis] - triangles
+    side = edges[..., 0] * offset[..., 1] - edges[..., 1] * offset[..., 0]
+    return np.all(side >= 0, axis=2) | np.all(side <= 0, axis=2)
 
 
 def _area(points: NDArray[np.floating], simplices: NDArray[np.integer]) -> float:
@@ -122,6 +138,42 @@ class TestCutMesh(unittest.TestCase):
         self.assertEqual([{0, 2, 3}], [set(row) for row in cut.simplices.tolist()])
         flipped = cut_mesh(points, points, np.array([[0, 1, 3], [1, 2, 3]]), [tear])
         self.assertEqual([{0, 2, 3}], [set(row) for row in flipped.simplices.tolist()])
+
+    def test_a_point_whose_triangles_were_all_cut_is_joined_again(self) -> None:
+        # A narrow tip between two branches of a forked tear: the tip point's Delaunay triangles all reach across a
+        # branch, but it still belongs to the tissue behind it (RC2 148-147, 2026-12-24).
+        tip = np.array([[50.0, 40.0]])
+        behind = np.array([[42.0, 90.0], [50.0, 95.0], [58.0, 90.0]])
+        along = np.linspace(0.0, 104.0, 14)
+        above, below = (np.column_stack((np.full(len(along), y), along)) for y in (62.0, 38.0))
+        points = np.vstack((tip, behind, above, below))
+        fork = [Tear(Space.Source, np.array([[50.0, 20.0], [59.0, 45.0], [60.0, 120.0]])),
+                Tear(Space.Source, np.array([[50.0, 20.0], [41.0, 45.0], [40.0, 120.0]]))]
+        mesh = scipy.spatial.Delaunay(points).simplices
+        crossed = np.any([triangles_crossed_by_line(points, mesh, tear.points) for tear in fork], axis=0)
+        self.assertTrue(np.all(crossed[np.any(mesh == 0, axis=1)]), "the fixture must cut every triangle of the tip")
+        cut = cut_mesh(points, points, mesh, fork)
+        at_tip = cut.simplices[np.any(cut.simplices == 0, axis=1)]
+        self.assertGreater(len(at_tip), 0)
+        self.assertTrue(set(at_tip.ravel().tolist()) <= {0, 1, 2, 3}, "the tip must join its own side only")
+
+    def test_no_uncrossed_triangle_is_left_out(self) -> None:
+        # Exhaustive on a small mesh: any triangle that could still be added overlaps one that is drawn.
+        for seed in range(6):
+            model = _torn_mesh(seed, count=24)
+            source, _ = host_control_points(model)
+            cut = _cut(model, SHORT_TEAR)
+            triples = np.array(list(itertools.combinations(range(len(source)), 3)))
+            areas = _signed_double_areas(source, triples)
+            triples[areas < 0] = triples[areas < 0][:, ::-1]
+            triples = triples[~triangles_crossed_by_line(source, triples, SHORT_TEAR.points)]
+            old_mesh = _inside(source[display_simplices(model)], source[triples].mean(axis=1)).any(axis=1)
+            drawn = _inside(source[_wound(source, cut.simplices)], source[triples].mean(axis=1)).any(axis=1)
+            for triple in triples[old_mesh & ~drawn]:
+                samples = np.random.default_rng(0).dirichlet((1.0, 1.0, 1.0), 400) @ source[triple]
+                holds_point = _inside(source[triple][np.newaxis], source).sum() > 3
+                overlaps = _inside(source[_wound(source, cut.simplices)], samples).any()
+                self.assertTrue(holds_point or overlaps, f"seed {seed}: {triple} could have been drawn")
 
     def test_a_target_space_tear_is_tested_at_target_positions(self) -> None:
         model = _torn_mesh()
@@ -233,6 +285,8 @@ class TestCutTiles(unittest.TestCase):
 class TestMeshDisplayState(unittest.TestCase):
 
     def setUp(self) -> None:
+        # Its background thread would drop the tile meshes, and with them the cached cut, at any moment.
+        self.enterContext(patch.object(TransformController, '_queue_rbf_prewarm'))
         self.controller = TransformController(_torn_mesh())
         self.display = self.controller.mesh_display
 
@@ -272,7 +326,7 @@ class TestMeshDisplayState(unittest.TestCase):
         self.assertNotIn(away, cut.removed)
         self.controller.MovePoint(away, ImageDX=5.0, ImageDY=0.0, space=Space.Target)
         with patch('pyre.mesh_tears.triangles_crossed_by_line') as retest, \
-                patch('pyre.mesh_tears._refill_cavity') as refill:
+                patch('pyre.mesh_tears._refill_part') as refill:
             self.assertIs(cut, self.display.cut_mesh())
         retest.assert_not_called()
         refill.assert_not_called()

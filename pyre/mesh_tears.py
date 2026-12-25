@@ -3,10 +3,9 @@
 A mesh triangle that spans a tear stretches the tissue on one side to the tissue on the other, which smears
 the warped source image. ``cut_mesh`` drops every triangle a tear line passes through. The dropped triangles
 form a cavity; some of it lies wholly on one side of the tear and only shared a triangle with the other side.
-That part is filled again by clipping ears off the cavity boundary: a triangle over two consecutive boundary
-edges that no tear crosses. This gives what flipping edges would, and also reaches triangles that single flips
-cannot, because freeing a point that several crossing triangles share takes flips that gain nothing on their own
-(measurement in the nornir-pyre commit that added this module).
+That part is filled again with the triangles between any of its corners that no tear crosses. Flipping edges
+gives less (freeing a point that several crossing triangles share takes flips that gain nothing on their own), and
+working inward from the outline misses a point whose own triangles were all cut (numbers in the nornir-pyre commits).
 
 The transform is never changed; registration, saved files and builds do not see the tears.
 All points are (Y, X).
@@ -15,12 +14,12 @@ All points are (Y, X).
 from __future__ import annotations
 
 import dataclasses
-import heapq
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from typing import Any
 
 import nornir_imageregistration
 import numpy as np
+import scipy.sparse.csgraph
 from nornir_imageregistration.transforms import IGridTransform, ITriangulatedSourceSpace
 from numpy.typing import NDArray
 
@@ -29,6 +28,9 @@ from pyre.space import Space
 # Fraction of a line segment that must lie inside a triangle to count as crossing it. Only separates a real
 # crossing from a line that touches a corner, where rounding leaves a few machine epsilons.
 _CROSSING_MIN_FRACTION = float(np.sqrt(np.finfo(np.float64).eps))
+
+# Segments tried at a time when looking for a pair's first crossing. Speed only; 8 to 64 take the same time.
+_CROSSING_BATCH = 16
 
 
 @dataclasses.dataclass(frozen=True)
@@ -115,91 +117,115 @@ def triangles_crossed_by_line(points: NDArray[np.floating], simplices: NDArray[n
     return _triangles_crossed(points, simplices, line[:-1], line[1:])
 
 
-def _edges_crossed(points: NDArray[np.floating], edges: NDArray[np.integer], starts: NDArray[np.floating],
-                   ends: NDArray[np.floating]) -> NDArray[np.bool_]:
-    """True for each (i, j) edge that any of the segments starts-ends passes through."""
-    a, b = points[edges[:, 0], np.newaxis], points[edges[:, 1], np.newaxis]
-    return np.any((_cross(ends - starts, a - starts) * _cross(ends - starts, b - starts) < 0)
-                  & (_cross(b - a, starts - a) * _cross(b - a, ends - a) < 0), axis=1)
+def _outline_edges(simplices: NDArray[np.integer]) -> NDArray[np.integer]:
+    """Directed edges on the outline of a set of consistently wound triangles."""
+    edges = simplices[:, [[0, 1], [1, 2], [2, 0]]].reshape(-1, 2)
+    both = {tuple(edge) for edge in edges.tolist()}
+    return edges[[(b, a) not in both for a, b in edges.tolist()]]
 
 
-def _boundary_chain(simplices: NDArray[np.integer]) -> tuple[dict[int, tuple[int, int]], dict[int, int]]:
-    """Directed outline edges of a set of consistently wound triangles, and the edge that follows each.
+def _connected_parts(simplices: NDArray[np.integer]) -> list[NDArray[np.integer]]:
+    """Split triangles into the groups that share edges."""
+    edges = np.sort(simplices[:, [[0, 1], [1, 2], [2, 0]]].reshape(-1, 2), axis=1)
+    _, edge = np.unique(edges, axis=0, return_inverse=True)
+    triangle = np.repeat(np.arange(len(simplices)), 3)
+    touches = scipy.sparse.coo_matrix((np.ones(len(triangle)), (triangle, edge.reshape(-1))))
+    count, label = scipy.sparse.csgraph.connected_components(touches @ touches.T, directed=False)
+    return [simplices[label == part] for part in range(count)]
 
-    Edges are half-edge numbers. The follower is found by turning about the shared corner through the
-    set's own triangles, so a corner visited twice (a pinch) stays two separate chains.
+
+def _segments_cross(a: NDArray[np.floating], b: NDArray[np.floating], c: NDArray[np.floating],
+                    d: NDArray[np.floating]) -> NDArray[np.bool_]:
+    """(N, M) True where segment a-b crosses c-d at an inner point of both."""
+    a, b = a[:, np.newaxis], b[:, np.newaxis]
+    return ((_cross(d - c, a - c) * _cross(d - c, b - c) < 0) & (_cross(b - a, c - a) * _cross(b - a, d - a) < 0))
+
+
+def _pairs_clear_of(pairs: NDArray[np.integer], points: NDArray[np.floating], starts: NDArray[np.floating],
+                    ends: NDArray[np.floating]) -> NDArray[np.integer]:
+    """The *pairs* of points whose joining line crosses none of the segments starts-ends.
+
+    Most pairs cross something, so the segments are tried in batches, each spread over the whole list, and a pair
+    is dropped at its first crossing.
     """
-    half_edge: dict[tuple[int, int], int] = {}
-    for t, (a, b, c) in enumerate(simplices.tolist()):
-        half_edge[a, b], half_edge[b, c], half_edge[c, a] = 3 * t, 3 * t + 1, 3 * t + 2
-    ends = {number: edge for edge, number in half_edge.items()}
-    outline = {number: edge for number, edge in ends.items() if (edge[1], edge[0]) not in half_edge}
-
-    def following(number: int) -> int:
-        def successor(n: int) -> int:
-            return n - 2 if n % 3 == 2 else n + 1
-
-        candidate = successor(number)
-        while candidate not in outline:
-            u, v = ends[candidate]
-            candidate = successor(half_edge[v, u])
-        return candidate
-
-    return outline, {number: following(number) for number in outline}
+    batches = max(len(starts) // _CROSSING_BATCH, 1)
+    for first in range(batches):
+        crossing = _segments_cross(points[pairs[:, 0]], points[pairs[:, 1]], starts[first::batches], ends[first::batches])
+        pairs = pairs[~crossing.any(axis=1)]
+    return pairs
 
 
-def _refill_cavity(source: NDArray[np.floating], target: NDArray[np.floating], cavity: NDArray[np.intp],
-                   crosses: Callable[[NDArray[np.integer]], NDArray[np.bool_]]) -> NDArray[np.intp]:
-    """Triangles over the cavity boundary that no tear crosses, smallest circumcircle first (as in Delaunay).
+def _in_triangles(points: NDArray[np.floating], corners: NDArray[np.floating]) -> NDArray[np.bool_]:
+    """True for each point in or on any of the positively wound (T, 3, 2) *corners*."""
+    edges = np.roll(corners, -1, axis=1) - corners
+    return np.all(_cross(edges, points[:, np.newaxis, np.newaxis] - corners) >= 0, axis=2).any(axis=1)
 
-    *cavity* is wound positively in source space. A triangle is used only when it is wound positively in both
-    spaces, so the refill never folds the image, and when it holds no other cavity point.
+
+def _refill_part(source: NDArray[np.floating], target: NDArray[np.floating], removed: NDArray[np.integer],
+                 tear_segments: Sequence[tuple[NDArray[np.floating], NDArray[np.floating], NDArray[np.floating]]],
+                 ) -> NDArray[np.integer]:
+    """Triangles that fill one part of the hole as far as the tears allow, smallest circumcircle first (as Delaunay).
+
+    Candidates are all triangles between corners of the part that lie in it, hold no other corner, are crossed by no
+    tear, and are wound positively in both spaces, so the refill never folds the image.
+
+    :param removed: The part's triangles, wound positively in source space.
+    :param tear_segments: (control points, starts, ends) for each space that has tears.
     """
-    outline, follower = _boundary_chain(cavity)
-    leader = {after: number for number, after in follower.items()}
-    corners = np.unique(cavity)
-    corner_points = source[corners]
-    refill: list[tuple[int, int, int]] = []
-    queue: list[tuple[float, int, int]] = []
+    rows = np.unique(removed)
+    points = source[rows]
+    hole = np.searchsorted(rows, removed)
+    hole_corners = points[hole]
 
-    def consider(number: int) -> None:
-        after = follower[number]
-        (a, b), (_, c) = outline[number], outline[after]
-        if a == c:
-            return
-        triangle = np.array([[a, b, c]])
-        area = float(_signed_double_areas(source, triangle)[0])
-        if area <= 0 or float(_signed_double_areas(target, triangle)[0]) <= 0:
-            return
-        p = source[triangle[0]]
-        inner = np.ones(len(corners), dtype=bool)
-        for i in range(3):
-            inner &= _cross(p[(i + 1) % 3] - p[i], corner_points - p[i]) >= 0
-        if np.any(inner & ~np.isin(corners, triangle)) or bool(crosses(triangle)[0]):
-            return
-        sides = np.linalg.norm(np.roll(p, -1, axis=0) - p, axis=1)
-        heapq.heappush(queue, (float(np.prod(sides)) / area, number, after))
+    # Lines between corners that leave both ends into the hole, cross nothing, and lie in the hole.
+    enters = np.zeros((len(points), len(points)), dtype=bool)
+    for k in range(3):
+        corner = hole[:, k]
+        toward = points[np.newaxis] - points[corner][:, np.newaxis]
+        after, before = (points[hole[:, (k + step) % 3]] - points[corner] for step in (1, 2))
+        np.logical_or.at(enters, corner, (_cross(after[:, np.newaxis], toward) >= 0)
+                         & (_cross(toward, before[:, np.newaxis]) >= 0))
+    pairs = np.column_stack(np.nonzero(np.triu(enters & enters.T, 1)))
+    outline = _outline_edges(hole)
+    pairs = _pairs_clear_of(pairs, points, points[outline[:, 0]], points[outline[:, 1]])
+    for control_points, starts, ends in tear_segments:
+        pairs = _pairs_clear_of(pairs, control_points[rows], starts, ends)
+    pairs = pairs[_in_triangles((points[pairs[:, 0]] + points[pairs[:, 1]]) / 2, hole_corners)]
 
-    for number in outline:
-        consider(number)
-    next_number = 3 * len(cavity)
-    while queue:
-        _, number, after = heapq.heappop(queue)
-        if number not in outline or after not in outline or follower[number] != after:
-            continue  # One of its edges was used by an earlier triangle.
-        (a, b), (_, c) = outline.pop(number), outline.pop(after)
-        refill.append((a, b, c))
-        before, beyond = leader.pop(number), follower.pop(after)
-        del follower[number], leader[after]
-        if before == after:
-            continue  # The chain is closed: this triangle filled its last gap.
-        outline[next_number] = (a, c)
-        follower[before], leader[next_number] = next_number, before
-        follower[next_number], leader[beyond] = beyond, next_number
-        consider(before)
-        consider(next_number)
-        next_number += 1
-    return np.array(refill, dtype=np.intp).reshape(-1, 3)
+    # Triangles whose three sides are such lines.
+    joined = np.zeros_like(enters)
+    joined[pairs[:, 0], pairs[:, 1]] = True
+    pair, third = np.nonzero(joined[pairs[:, 0]] & joined[pairs[:, 1]])
+    triangles = np.column_stack((pairs[pair], third))
+    backward = _signed_double_areas(points, triangles) < 0
+    triangles[backward] = triangles[backward][:, ::-1]
+    triangles = triangles[(_signed_double_areas(points, triangles) > 0)
+                          & (_signed_double_areas(target[rows], triangles) > 0)]
+    corners = points[triangles]
+    sides = np.roll(corners, -1, axis=1) - corners
+    held = np.all(_cross(sides[:, np.newaxis], points[np.newaxis, :, np.newaxis] - corners[:, np.newaxis]) >= 0, axis=2)
+    triangles = triangles[held.sum(axis=1) == 3]  # Its own corners only.
+    triangles = triangles[_in_triangles(points[triangles].mean(axis=1), hole_corners)]
+    for control_points, starts, ends in tear_segments:  # A tear can also lie wholly inside a triangle.
+        triangles = triangles[~_triangles_crossed(control_points[rows], triangles, starts, ends)]
+
+    corners = points[triangles]
+    lengths = np.linalg.norm(np.roll(corners, -1, axis=1) - corners, axis=2)
+    triangles = triangles[np.argsort(lengths.prod(axis=1) / _signed_double_areas(points, triangles), kind='stable')]
+    lines, line_of = np.unique(np.sort(triangles[:, [[0, 1], [1, 2], [2, 0]]].reshape(-1, 2), axis=1), axis=0,
+                               return_inverse=True)
+    crossing = _segments_cross(points[lines[:, 0]], points[lines[:, 1]], points[lines[:, 0]], points[lines[:, 1]])
+    blocked = np.zeros(len(lines), dtype=bool)
+    taken: set[tuple[int, int]] = set()  # Sides of lines: each borders one triangle.
+    chosen = []
+    for i, ((a, b, c), its_lines) in enumerate(zip(triangles.tolist(), line_of.reshape(-1, 3), strict=True)):
+        its_sides = {(a, b), (b, c), (c, a)}
+        if blocked[its_lines].any() or taken & its_sides:
+            continue
+        taken |= its_sides
+        blocked |= crossing[its_lines].any(axis=0)
+        chosen.append(i)
+    return rows[triangles[chosen]]
 
 
 class MeshCutter:
@@ -207,7 +233,8 @@ class MeshCutter:
 
     - A tear is tested against the mesh once. Moving target points re-tests only target-space tears, and only against
       the triangles at the moved points; moving or adding source points starts over, as it changes the triangles.
-    - The hole is refilled again only when the crossed triangles, a corner of the hole, or the tears changed.
+    - The hole falls into parts that share no edge. A part is refilled again only when its triangles, the position of
+      one of its corners, or the tears changed.
     - The same :class:`CutMesh` object is returned while the result is the same, so callers can cache against it.
     """
 
@@ -218,6 +245,7 @@ class MeshCutter:
     _tears: tuple[Tear, ...]
     _crossed: dict[int, NDArray[np.bool_]]  # By id() of the tears in _tears
     _cut: CutMesh | None
+    _refills: dict[bytes, NDArray[np.integer]]  # By the triangles of the part of the hole they fill
 
     def __init__(self) -> None:
         self._source = self._target = np.empty((0, 2))
@@ -226,6 +254,7 @@ class MeshCutter:
         self._tears = ()
         self._crossed = {}
         self._cut = None
+        self._refills = {}
 
     def cut(self, source: NDArray[np.floating], target: NDArray[np.floating], simplices: NDArray[np.integer],
             tears: Sequence[Tear]) -> CutMesh:
@@ -262,41 +291,40 @@ class MeshCutter:
         if (previous is not None and same_tears and np.array_equal(removed, previous.removed)
                 and not np.any(moved[removed])):
             return previous
-        result = self._refill(source, target, removed)
+        result = self._refill(source, target, removed, moved, reuse=same_mesh and same_tears)
         if previous is not None and all(np.array_equal(getattr(result, field.name), getattr(previous, field.name))
                                         for field in dataclasses.fields(CutMesh)):
             return previous
         self._cut = result
         return result
 
-    def _refill(self, source: NDArray[np.floating], target: NDArray[np.floating],
-                removed: NDArray[np.intp]) -> CutMesh:
+    def _refill(self, source: NDArray[np.floating], target: NDArray[np.floating], removed: NDArray[np.intp],
+                moved: NDArray[np.bool_], reuse: bool) -> CutMesh:
         if len(removed) == 0:
             return CutMesh(self._simplices, removed, 0, np.empty((0, 2), dtype=np.intp))
-        # All segments of one space are tested together; there can be hundreds, and the refill asks many times.
-        by_space = []
+        tear_segments = []
         for space, points in ((Space.Source, source), (Space.Target, target)):
             lines = [tear.points for tear in self._tears if tear.space == space]
             if lines:
-                by_space.append((points, np.vstack([line[:-1] for line in lines]),
-                                 np.vstack([line[1:] for line in lines])))
+                tear_segments.append((points, np.vstack([line[:-1] for line in lines]),
+                                      np.vstack([line[1:] for line in lines])))
 
-        def crosses(triangles: NDArray[np.integer]) -> NDArray[np.bool_]:
-            crossed = np.zeros(len(triangles), dtype=bool)
-            for points, starts, ends in by_space:
-                crossed |= _triangles_crossed(points, triangles, starts, ends)
-            return crossed
+        refills = {}
+        for part in _connected_parts(removed):
+            key = part.tobytes()
+            earlier = self._refills.get(key) if reuse and not np.any(moved[part]) else None
+            refills[key] = _refill_part(source, target, part, tear_segments) if earlier is None else earlier
+        self._refills = refills
+        refill = np.vstack(list(refills.values()))
 
         kept = self._simplices[~np.any(list(self._crossed.values()), axis=0)]
-        refill = _refill_cavity(source, target, removed, crosses)
         # Only an outline edge of a removed triangle can be torn.
-        outline, _ = _boundary_chain(removed)
         kept_edges = {tuple(edge) for edge in triangle_edges(kept).tolist()}
-        hull_edges = np.array([edge for edge in outline.values() if tuple(sorted(edge)) not in kept_edges],
+        hull_edges = np.array([edge for edge in _outline_edges(removed).tolist() if tuple(sorted(edge)) not in kept_edges],
                               dtype=np.intp).reshape(-1, 2)
         torn = np.zeros(len(hull_edges), dtype=bool)
-        for points, starts, ends in by_space:
-            torn |= _edges_crossed(points, hull_edges, starts, ends)
+        for points, starts, ends in tear_segments:
+            torn |= _segments_cross(points[hull_edges[:, 0]], points[hull_edges[:, 1]], starts, ends).any(axis=1)
         return CutMesh(np.vstack((kept, refill)), removed, len(refill), hull_edges[torn])
 
 

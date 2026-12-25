@@ -15,6 +15,9 @@ Pyre shows new sections once after each upgrade (**Help → What's New** shows t
 
 ## 1.8.26 — not yet released
 
+- **Fix: control points near a tear keep their triangles.** A point on a narrow piece of tissue, for example between two branches of a tear, could be left with no triangles, so the image around it was not drawn. Every triangle that can be drawn without crossing a tear now is.
+<!-- 2026-12-24. The refill worked inward from the outline of the hole and never reached a point whose triangles were all cut (RC2 148-147 vertex 845). Now a greedy triangulation over all corners of each part of the hole. -->
+
 ## 1.8.25 — 2026-12-24
 
 - **Fix: the image follows a control point while you drag it, with tear lines too.** With any tear line drawn, the point moved but the Composite image stayed still until you let go.
