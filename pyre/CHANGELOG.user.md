@@ -15,6 +15,8 @@ Pyre shows new sections once after each upgrade (**Help → What's New** shows t
 
 ## 1.8.24 — not yet released
 
+- **Fix: the view updates smoothly again while you drag a point.** With a tear line or a highlighted mesh line on screen, every repaint was slow enough that the view could stop following the mouse.
+<!-- 2026-12-24. The overlay used a QPainter on the GL panel (~17 ms per repaint, three panels per mouse move: 55 ms per drag step, 13 ms without). Now GL geometry (views/overlay_marks.py): 16 ms. -->
 - **Click a tear vertex to draw from it.** The vertex under the cursor gets a ring; clicking it starts a new tear line there, without pressing **T**. Where a control point is in the same place, the control point is used.
 - **Right-click erases the last tear vertex you placed.** When none are left, the command ends. Right-drag still pans.
 - **You can see when a tear line is being placed.** The cursor turns into an orange crosshair as soon as **T** is pressed, and back when the line ends.

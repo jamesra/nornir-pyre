@@ -45,6 +45,7 @@ from pyre.gl_engine.framebuffer import blit_framebuffer_color
 from pyre.views import (ClearDrawTextureState, CompositeTransformView, PointView, ImageTransformView,
                         SetDrawTextureState)
 from pyre.views.interfaces import IImageTransformView
+from pyre.views.overlay_marks import OverlayMarks
 from pyre.container import IContainer
 from nornir_imageregistration.transforms.transform_type import TransformType
 from pyre.interfaces.viewtype import ViewType
@@ -278,8 +279,8 @@ class ImageTransformViewPanel(imagetransformpanelbase.ImageTransformPanelBase):
 
         self.statusbar.space = self.space
 
-        self._glpanel._overlay_paint_method = self._paint_overlay
-        self._glpanel._overlay_paint_enabled = self._has_overlay
+        self._glpanel._overlay_paint_method = self._paint_control_point_id_overlay
+        self._glpanel._overlay_paint_enabled = lambda: self._settings.ui.show_control_point_ids
         transform_controller.mesh_display.add_repaint_listener(self._glpanel.update)
 
         self._imageviewmodel_manager.add_change_event_listener(self.on_imageviewmodelmanager_change)
@@ -795,66 +796,52 @@ class ImageTransformViewPanel(imagetransformpanelbase.ImageTransformPanelBase):
         """The line being placed in this panel."""
         return getattr(self._command, 'preview', None)  # Only DrawTearCommand has one.
 
-    def _has_overlay(self) -> bool:
-        display = self._transform_controller.mesh_display
-        return bool(self._settings.ui.show_control_point_ids or display.tears or self._tear_preview is not None
-                    or (self.show_lines and display.highlighted_line is not None))
+    def _draw_overlay_marks(self) -> None:
+        """Draw what lies on top of the image: tears, the line being placed, and the highlighted mesh line."""
+        marks = OverlayMarks()
+        self._mark_tears(marks)
+        self._mark_highlighted_line(marks)
+        marks.draw((self._glpanel.width(), self._glpanel.height()))
 
-    def _paint_overlay(self, painter: PyQt6.QtGui.QPainter) -> None:
-        """Paint what lies on top of the image: tears, the highlighted mesh line, and point ids."""
-        painter.setRenderHint(PyQt6.QtGui.QPainter.RenderHint.Antialiasing)
-        self._paint_tears(painter)
-        self._paint_highlighted_line(painter)
-        self._paint_control_point_id_overlay(painter)
-
-    def _paint_tears(self, painter: PyQt6.QtGui.QPainter) -> None:
+    def _mark_tears(self, marks: OverlayMarks) -> None:
         display = self._transform_controller.mesh_display
-        painter.setPen(PyQt6.QtGui.QPen(PyQt6.QtGui.QColor(*TEAR_LINE_RGB), OVERLAY_LINE_WIDTH_PX))
         for tear in display.tears:
             line = display.tear_points(tear, Space.Target if self._draws_target_points else Space.Source)
             if line is not None:
-                self._paint_tear_line(painter, line)
+                self._mark_tear_line(marks, line)
         hovered = getattr(self._command, 'hovered_tear_vertex', None)  # Only DefaultTransformCommand has one.
         if hovered is not None:
-            self._paint_vertex_ring(painter, hovered)
+            self._mark_vertex_ring(marks, hovered)
         preview = self._tear_preview
         if preview is None:
             return
-        self._paint_tear_line(painter, preview.vertices)
+        self._mark_tear_line(marks, preview.vertices)
         if preview.tip is None:
             return
-        self._paint_tear_line(painter, np.vstack((preview.vertices[-1:], preview.tip)), vertices=False)
-        tip = self.widget_xy(preview.tip[np.newaxis])
-        if preview.snapped and tip is not None:
+        tip = preview.tip[np.newaxis]
+        self._mark_tear_line(marks, np.vstack((preview.vertices[-1:], tip)), vertices=False)
+        if preview.snapped:
             # A dot where the existing tear would get a new vertex; a ring around a vertex it already has.
             if preview.adds_vertex:
-                painter.setBrush(PyQt6.QtGui.QColor(*TEAR_LINE_RGB))
-                painter.drawEllipse(PyQt6.QtCore.QPointF(*tip[0]), TEAR_VERTEX_RADIUS_PX, TEAR_VERTEX_RADIUS_PX)
+                self._mark_tear_line(marks, tip)
             else:
-                self._paint_vertex_ring(painter, preview.tip)
+                self._mark_vertex_ring(marks, preview.tip)
 
-    def _paint_vertex_ring(self, painter: PyQt6.QtGui.QPainter, vertex: NDArray[np.floating]) -> None:
+    def _mark_vertex_ring(self, marks: OverlayMarks, vertex: NDArray[np.floating]) -> None:
         """Ring the tear vertex a click would act on."""
         screen = self.widget_xy(vertex[np.newaxis])
         if screen is not None:
-            painter.setBrush(Qt.BrushStyle.NoBrush)
-            painter.drawEllipse(PyQt6.QtCore.QPointF(*screen[0]), 2 * TEAR_VERTEX_RADIUS_PX, 2 * TEAR_VERTEX_RADIUS_PX)
+            marks.add_circles(screen, 2 * TEAR_VERTEX_RADIUS_PX, TEAR_LINE_RGB, line_width=OVERLAY_LINE_WIDTH_PX)
 
-    def _paint_tear_line(self, painter: PyQt6.QtGui.QPainter, line: NDArray[np.floating],
-                         vertices: bool = True) -> None:
+    def _mark_tear_line(self, marks: OverlayMarks, line: NDArray[np.floating], vertices: bool = True) -> None:
         """Draw a tear and the vertices that can be clicked."""
         screen = self.widget_xy(line)
-        if screen is None:
-            return
-        points = [PyQt6.QtCore.QPointF(x, y) for x, y in screen]
-        painter.setBrush(Qt.BrushStyle.NoBrush)
-        painter.drawPolyline(PyQt6.QtGui.QPolygonF(points))
-        if vertices:
-            painter.setBrush(PyQt6.QtGui.QColor(*TEAR_LINE_RGB))
-            for point in points:
-                painter.drawEllipse(point, TEAR_VERTEX_RADIUS_PX, TEAR_VERTEX_RADIUS_PX)
+        if screen is not None:
+            marks.add_line(screen, OVERLAY_LINE_WIDTH_PX, TEAR_LINE_RGB)
+            if vertices:
+                marks.add_circles(screen, TEAR_VERTEX_RADIUS_PX, TEAR_LINE_RGB)
 
-    def _paint_highlighted_line(self, painter: PyQt6.QtGui.QPainter) -> None:
+    def _mark_highlighted_line(self, marks: OverlayMarks) -> None:
         """Draw the picked mesh line blue at one control point and red at the other, the same in every window."""
         ends = self._transform_controller.mesh_display.highlighted_line
         if ends is None or not self.show_lines:
@@ -863,14 +850,8 @@ class ImageTransformViewPanel(imagetransformpanelbase.ImageTransformPanelBase):
         points = nornir_imageregistration.EnsureNumpyArray(
             controller.TargetPoints if self._draws_target_points else controller.SourcePoints)
         screen = self.widget_xy(points[list(ends)])
-        if screen is None:
-            return
-        start, end = (PyQt6.QtCore.QPointF(x, y) for x, y in screen)
-        gradient = PyQt6.QtGui.QLinearGradient(start, end)
-        gradient.setColorAt(0.0, PyQt6.QtGui.QColor(*HIGHLIGHT_START_RGB))
-        gradient.setColorAt(1.0, PyQt6.QtGui.QColor(*HIGHLIGHT_END_RGB))
-        painter.setPen(PyQt6.QtGui.QPen(PyQt6.QtGui.QBrush(gradient), HIGHLIGHT_LINE_WIDTH_PX))
-        painter.drawLine(start, end)
+        if screen is not None:
+            marks.add_line(screen, HIGHLIGHT_LINE_WIDTH_PX, HIGHLIGHT_START_RGB, HIGHLIGHT_END_RGB)
 
     def _paint_control_point_id_overlay(self, painter: PyQt6.QtGui.QPainter) -> None:
         """Debug aid: draw each control point's session ID next to its glyph.
@@ -1016,3 +997,5 @@ class ImageTransformViewPanel(imagetransformpanelbase.ImageTransformPanelBase):
                 if self.view_type == ViewType.Composite and self.transform_controller is not None
                 else None,
             )
+
+        self._draw_overlay_marks()

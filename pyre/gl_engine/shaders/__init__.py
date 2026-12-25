@@ -4,6 +4,7 @@ from .overlay_shader import OverlayShader, OverlayType
 from .pointset_shader import PointSetShader
 from .texture_shader import TextureShader
 from .transform_shader import TransformShader
+from .vertex_color_shader import VertexColorShader
 
 __initialized = False
 
@@ -14,6 +15,7 @@ transform_shader = TransformShader()  # type: TransformShader | None
 pointset_shader = PointSetShader()  # type: PointSetShader | None
 controlpointset_shader = ControlPointSetShader()  # Type: ControlPointSetShader | None
 overlay_shader = OverlayShader()  # Type: OverlayShader | None
+vertex_color_shader = VertexColorShader()
 
 
 def InitializeShaders():
@@ -33,4 +35,5 @@ def InitializeShaders():
         pointset_shader.initialize_gl_objects()  # type: ignore[union-attr]
         controlpointset_shader.initialize_gl_objects()  # type: ignore[attr-defined]
         overlay_shader.initialize_gl_objects()  # type: ignore[attr-defined]
+        vertex_color_shader.initialize_gl_objects()
         __initialized = True
