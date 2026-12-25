@@ -13,7 +13,9 @@ Notes for whoever updates this file. Comments like this one are not shown in Pyr
 Curated notes for **end users** of the Windows installer (not a full developer git log).
 Pyre shows new sections once after each upgrade (**Help → What's New** shows them anytime).
 
-## 1.8.23 — not yet released
+## 1.8.24 — not yet released
+
+## 1.8.23 — 2026-12-24
 
 - **Tear lines are placed click by click, and can fork and join.** Press **T**, then click to add each vertex; click the last vertex again to finish. Clicking an existing tear line also finishes, and joins the two: near one of its vertices the line snaps to that vertex (shown by a ring), elsewhere a dot shows where a vertex will be added. To fork a tear, make the first click on it. **Esc** drops the unfinished line, and you can still pan (right-drag) and zoom while placing it. This replaces drawing by dragging.
 - **Tear lines are saved.** Pyre keeps them in a small file beside the .stos, `<name>.stos.tears.json`, written as soon as you finish or remove a line, and shows them again when you open the .stos. Saving the .stos to another folder takes them along. Each line records whether it was drawn on the source or the target image. The .stos itself does not change.
