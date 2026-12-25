@@ -13,7 +13,9 @@ Notes for whoever updates this file. Comments like this one are not shown in Pyr
 Curated notes for **end users** of the Windows installer (not a full developer git log).
 Pyre shows new sections once after each upgrade (**Help → What's New** shows them anytime).
 
-## 1.8.24 — not yet released
+## 1.8.25 — not yet released
+
+## 1.8.24 — 2026-12-24
 
 - **Fix: the view updates smoothly again while you drag a point.** With a tear line or a highlighted mesh line on screen, every repaint was slow enough that the view could stop following the mouse.
 <!-- 2026-12-24. The overlay used a QPainter on the GL panel (~17 ms per repaint, three panels per mouse move: 55 ms per drag step, 13 ms without). Now GL geometry (views/overlay_marks.py): 16 ms. -->
