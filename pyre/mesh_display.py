@@ -37,6 +37,8 @@ if TYPE_CHECKING:
 
 # How close (screen px) a click must be to a mesh line, tear line or tear vertex to act on it. Chosen by eye.
 PICK_TOLERANCE_PX = 8
+# Colour of tear lines and the cursor that draws them. Chosen by eye.
+TEAR_LINE_RGB = (255, 140, 0)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -157,19 +159,28 @@ class MeshDisplayState:
         mapped = self._mapped_tears[id(tear)]
         return mapped if np.all(np.isfinite(mapped)) else None
 
+    def tear_vertex_near(self, point: NDArray[np.floating], space: Space,
+                         tolerance: float) -> NDArray[np.floating] | None:
+        """The nearest tear vertex within *tolerance* of *point*, in *space*."""
+        lines = [line for tear in self._tears if (line := self.tear_points(tear, space)) is not None]
+        if not lines:
+            return None
+        vertices = np.vstack(lines)
+        distance = np.linalg.norm(vertices - point, axis=1)
+        nearest = int(np.argmin(distance))
+        return vertices[nearest] if distance[nearest] <= tolerance else None
+
     def snap_to_tear(self, point: NDArray[np.floating], space: Space, tolerance: float) -> TearSnap | None:
         """The nearest tear vertex within *tolerance* of *point* (in *space*), else the nearest place on a tear."""
+        vertex = self.tear_vertex_near(point, space, tolerance)
+        if vertex is not None:
+            return TearSnap(vertex, None)
         best: TearSnap | None = None
         best_distance = tolerance
-        lines = [(tear, line) for tear in self._tears if (line := self.tear_points(tear, space)) is not None]
-        for _, line in lines:
-            distance = np.linalg.norm(line - point, axis=1)
-            nearest = int(np.argmin(distance))
-            if distance[nearest] <= best_distance:
-                best, best_distance = TearSnap(line[nearest], None), float(distance[nearest])
-        if best is not None:
-            return best
-        for tear, line in lines:
+        for tear in self._tears:
+            line = self.tear_points(tear, space)
+            if line is None:
+                continue
             closest = closest_points_on_segments(point, line[:-1], line[1:])
             distance = np.linalg.norm(closest - point, axis=1)
             nearest = int(np.argmin(distance))

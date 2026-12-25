@@ -3,24 +3,37 @@
 from __future__ import annotations
 
 import dataclasses
+import math
 from typing import Any
 
 import nornir_imageregistration
 import numpy as np
 from dependency_injector.wiring import Provide, inject
 from numpy.typing import NDArray
-from PyQt6.QtCore import Qt
-from PyQt6.QtGui import QKeyEvent, QMouseEvent, QWheelEvent
+from PyQt6.QtCore import QPointF, Qt
+from PyQt6.QtGui import (
+    QColor,
+    QCursor,
+    QKeyEvent,
+    QMouseEvent,
+    QPainter,
+    QPen,
+    QPixmap,
+    QWheelEvent,
+)
 from PyQt6.QtWidgets import QWidget
 
 import pyre.ui
 from pyre.commands import NavigationCommandBase
+from pyre.commands.navigationcommandbase import DRAG_THRESHOLD_PX
 from pyre.container import IContainer
 from pyre.controllers.transformcontroller import TransformController
 from pyre.interfaces import StatusChangeCallback
 from pyre.interfaces.managers import ICommandQueue
-from pyre.mesh_display import PICK_TOLERANCE_PX, TearSnap
+from pyre.mesh_display import PICK_TOLERANCE_PX, TEAR_LINE_RGB, TearSnap
 from pyre.space import Space
+
+_CURSOR_SIZE_PX = 32  # The usual system cursor size.
 
 # Navigation keys that still work while a line is being placed; the others edit the transform.
 _NAVIGATION_KEYS = frozenset((Qt.Key.Key_W, Qt.Key.Key_A, Qt.Key.Key_S, Qt.Key.Key_D,
@@ -37,12 +50,28 @@ class TearPreview:
     adds_vertex: bool  # That click would give the existing tear a new vertex
 
 
+def tear_cursor() -> QCursor:
+    """An orange crosshair with an open centre: other commands use the plain system crosshair."""
+    pixmap = QPixmap(_CURSOR_SIZE_PX, _CURSOR_SIZE_PX)
+    pixmap.fill(Qt.GlobalColor.transparent)
+    middle, gap = _CURSOR_SIZE_PX // 2, _CURSOR_SIZE_PX // 8
+    painter = QPainter(pixmap)
+    for color, width in ((QColor(Qt.GlobalColor.black), 5), (QColor(*TEAR_LINE_RGB), 3)):  # Outline, then line.
+        painter.setPen(QPen(color, width))
+        for near, far in ((middle - gap, 2), (middle + gap, _CURSOR_SIZE_PX - 3)):
+            painter.drawLine(near, middle, far, middle)
+            painter.drawLine(middle, near, middle, far)
+    painter.end()
+    return QCursor(pixmap, middle, middle)
+
+
 class DrawTearCommand(NavigationCommandBase):
-    """Started by T. Each click adds a vertex.
+    """Started by T, or by a click on a tear vertex, which is then the first vertex. Each click adds a vertex.
 
     A click on the last vertex ends the command. So does a click on an existing tear, which joins the line to it:
     at a vertex when one is near, otherwise at a new vertex on that tear. As the first click, the same places start
-    a line that forks from the tear. Escape drops the line. Right-drag and the wheel still move the view.
+    a line that forks from the tear. A right-click erases the last vertex, and ends the command when none are left.
+    Escape drops the line. Right-drag and the wheel still move the view.
     """
 
     claims_escape = True
@@ -51,6 +80,7 @@ class DrawTearCommand(NavigationCommandBase):
     _joins: list[TearSnap]  # Where the line meets existing tears
     _cursor: NDArray[np.floating] | None  # In display_space
     _left_pressed: bool  # The click began in this command
+    _right_press: QPointF | None  # Where a right-click began; None once it has become a pan
 
     @inject
     def __init__(self,
@@ -60,14 +90,16 @@ class DrawTearCommand(NavigationCommandBase):
                  space: Space,
                  commandqueue: ICommandQueue,
                  completed_func: StatusChangeCallback | None = None,
+                 origin: NDArray[np.floating] | None = None,
                  transform_controller: TransformController = Provide[IContainer.transform_controller],
                  **_kwargs: Any) -> None:
         super().__init__(parent, transform_controller=transform_controller, camera=camera, bounds=bounds,
                          space=space, commandqueue=commandqueue, completed_func=completed_func)
-        self._line = []
+        self._line = [] if origin is None else [origin]
         self._joins = []
         self._cursor = None
         self._left_pressed = False
+        self._right_press = None
 
     def __str__(self) -> str:
         return "DrawTearCommand"
@@ -85,7 +117,8 @@ class DrawTearCommand(NavigationCommandBase):
         return TearPreview(vertices, snap.point, True, snap.tear is not None)
 
     def on_activate(self) -> None:
-        self.parent.setCursor(Qt.CursorShape.CrossCursor)
+        self.parent.setCursor(tear_cursor())
+        self.parent.update()
 
     @property
     def _reach(self) -> float:
@@ -127,6 +160,14 @@ class DrawTearCommand(NavigationCommandBase):
                 return
         self.parent.update()
 
+    def erase_last_vertex(self) -> None:
+        """Take back the last vertex; end the command when no vertex is left."""
+        if len(self._line) <= 1:
+            self.cancel()
+            return
+        self._line.pop()
+        self.parent.update()
+
     def _point_under(self, event: QMouseEvent) -> NDArray[np.floating] | None:
         panel = self._stos_image_panel()
         point = None if panel is None else panel.point_at_widget_xy(event.position().x(), event.position().y())
@@ -134,6 +175,7 @@ class DrawTearCommand(NavigationCommandBase):
 
     def on_mouse_press(self, event: QMouseEvent) -> None:
         self._left_pressed = event.button() == Qt.MouseButton.LeftButton
+        self._right_press = event.position() if event.button() == Qt.MouseButton.RightButton else None
 
     def on_mouse_release(self, event: QMouseEvent) -> None:
         # Acting on release keeps the release from reaching the next command, which would clear the selection.
@@ -142,8 +184,16 @@ class DrawTearCommand(NavigationCommandBase):
             point = self._point_under(event)
             if point is not None:
                 self.click(point)
+        elif event.button() == Qt.MouseButton.RightButton and self._right_press is not None:
+            self._right_press = None
+            self.erase_last_vertex()
 
     def on_mouse_motion(self, event: QMouseEvent) -> None:
+        if self._right_press is not None:
+            moved = event.position() - self._right_press
+            if math.hypot(moved.x(), moved.y()) < DRAG_THRESHOLD_PX:
+                return  # Still a click: do not nudge the view.
+            self._right_press = None
         super().on_mouse_motion(event)
         self._cursor = self._point_under(event)
         self.parent.update()
@@ -178,3 +228,4 @@ class DrawTearCommand(NavigationCommandBase):
     def unsubscribe_to_parent(self) -> None:
         self._unbind_mouse_events()
         self._unbind_key_events()
+        self.parent.unsetCursor()  # The next command sets its own at the first mouse move.

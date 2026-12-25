@@ -32,6 +32,7 @@ from pyre.interfaces.managers.image_viewmodel_manager import IImageViewModelMana
 from pyre.interfaces.managers.transform_controller_glbuffer_manager import ITransformControllerGLBufferManager, \
     BufferType
 import pyre.interfaces.managers.gl_context_manager
+from pyre.mesh_display import TEAR_LINE_RGB
 from pyre.settings import AppSettings
 from pyre.space import Space
 from pyre.state.managers.command_queue import CommandQueue
@@ -80,7 +81,6 @@ if TYPE_CHECKING:
     from pyre.commands.stos.drawtearcommand import TearPreview
 
 # Overlay lines on top of the image, chosen by eye.
-TEAR_LINE_RGB = (255, 140, 0)
 HIGHLIGHT_START_RGB = (40, 90, 255)
 HIGHLIGHT_END_RGB = (255, 30, 30)
 OVERLAY_LINE_WIDTH_PX = 2
@@ -814,6 +814,9 @@ class ImageTransformViewPanel(imagetransformpanelbase.ImageTransformPanelBase):
             line = display.tear_points(tear, Space.Target if self._draws_target_points else Space.Source)
             if line is not None:
                 self._paint_tear_line(painter, line)
+        hovered = getattr(self._command, 'hovered_tear_vertex', None)  # Only DefaultTransformCommand has one.
+        if hovered is not None:
+            self._paint_vertex_ring(painter, hovered)
         preview = self._tear_preview
         if preview is None:
             return
@@ -824,9 +827,18 @@ class ImageTransformViewPanel(imagetransformpanelbase.ImageTransformPanelBase):
         tip = self.widget_xy(preview.tip[np.newaxis])
         if preview.snapped and tip is not None:
             # A dot where the existing tear would get a new vertex; a ring around a vertex it already has.
-            painter.setBrush(PyQt6.QtGui.QColor(*TEAR_LINE_RGB) if preview.adds_vertex else Qt.BrushStyle.NoBrush)
-            radius = TEAR_VERTEX_RADIUS_PX * (1 if preview.adds_vertex else 2)
-            painter.drawEllipse(PyQt6.QtCore.QPointF(*tip[0]), radius, radius)
+            if preview.adds_vertex:
+                painter.setBrush(PyQt6.QtGui.QColor(*TEAR_LINE_RGB))
+                painter.drawEllipse(PyQt6.QtCore.QPointF(*tip[0]), TEAR_VERTEX_RADIUS_PX, TEAR_VERTEX_RADIUS_PX)
+            else:
+                self._paint_vertex_ring(painter, preview.tip)
+
+    def _paint_vertex_ring(self, painter: PyQt6.QtGui.QPainter, vertex: NDArray[np.floating]) -> None:
+        """Ring the tear vertex a click would act on."""
+        screen = self.widget_xy(vertex[np.newaxis])
+        if screen is not None:
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawEllipse(PyQt6.QtCore.QPointF(*screen[0]), 2 * TEAR_VERTEX_RADIUS_PX, 2 * TEAR_VERTEX_RADIUS_PX)
 
     def _paint_tear_line(self, painter: PyQt6.QtGui.QPainter, line: NDArray[np.floating],
                          vertices: bool = True) -> None:

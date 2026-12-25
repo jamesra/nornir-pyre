@@ -15,6 +15,10 @@ Pyre shows new sections once after each upgrade (**Help → What's New** shows t
 
 ## 1.8.24 — not yet released
 
+- **Click a tear vertex to draw from it.** The vertex under the cursor gets a ring; clicking it starts a new tear line there, without pressing **T**. Where a control point is in the same place, the control point is used.
+- **Right-click erases the last tear vertex you placed.** When none are left, the command ends. Right-drag still pans.
+- **You can see when a tear line is being placed.** The cursor turns into an orange crosshair as soon as **T** is pressed, and back when the line ends.
+
 ## 1.8.23 — 2026-12-24
 
 - **Tear lines are placed click by click, and can fork and join.** Press **T**, then click to add each vertex; click the last vertex again to finish. Clicking an existing tear line also finishes, and joins the two: near one of its vertices the line snaps to that vertex (shown by a ring), elsewhere a dot shows where a vertex will be added. To fork a tear, make the first click on it. **Esc** drops the unfinished line, and you can still pan (right-drag) and zoom while placing it. This replaces drawing by dragging.

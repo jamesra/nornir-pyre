@@ -3,14 +3,15 @@
 from __future__ import annotations
 
 import unittest
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import numpy as np
 from nornir_imageregistration.transforms import MeshWithRBFFallback
-from PyQt6.QtCore import Qt
+from PyQt6.QtCore import QPointF, Qt
 from PyQt6.QtGui import QKeyEvent
 
 import pyre
+from pyre.commands.navigationcommandbase import DRAG_THRESHOLD_PX, NavigationCommandBase
 from pyre.commands.stos.drawtearcommand import DrawTearCommand
 from pyre.controllers.transformcontroller import TransformController
 from pyre.interfaces.viewtype import ViewType
@@ -36,6 +37,7 @@ class TestDrawTearCommand(unittest.TestCase):
         command._view_type = lambda: view  # type: ignore[method-assign]
         command._camera = MagicMock(scale=1.0)
         command._line, command._joins, command._cursor = [], [], None
+        command._left_pressed, command._right_press = False, None
         command._parent = MagicMock()
         command.unsubscribe_to_parent = MagicMock()  # type: ignore[method-assign]
         command._command_completed_callbacks = []
@@ -106,6 +108,31 @@ class TestDrawTearCommand(unittest.TestCase):
         command.on_key_down(MagicMock(spec=QKeyEvent, key=lambda: Qt.Key.Key_Escape))
         self.assertEqual(pyre.CommandStatus.Completed, command.status)
         self.assertEqual([[A, B]], self._tears())
+
+    def _right_click(self, command: DrawTearCommand, moved: float = 0.0) -> None:
+        event = MagicMock()
+        event.button.return_value = Qt.MouseButton.RightButton
+        event.position.return_value = QPointF(50.0, 50.0)
+        command.on_mouse_press(event)
+        event.position.return_value = QPointF(50.0 + moved, 50.0)
+        with patch.object(NavigationCommandBase, 'on_mouse_motion') as pan:
+            command.on_mouse_motion(event)
+        self.assertEqual(moved >= DRAG_THRESHOLD_PX, pan.called)
+        command.on_mouse_release(event)
+
+    def test_right_click_erases_vertices_one_by_one_then_cancels(self) -> None:
+        command = self._draw(A, B, C)
+        for left in ([A, B], [A]):
+            self._right_click(command)
+            self.assertEqual(left, [tuple(p) for p in command.preview.vertices.tolist()])
+            self.assertEqual(pyre.CommandStatus.Active, command.status)
+        self._right_click(command)
+        self.assertEqual((pyre.CommandStatus.Completed, []), (command.status, self._tears()))
+
+    def test_right_drag_pans_and_keeps_the_vertices(self) -> None:
+        command = self._draw(A, B)
+        self._right_click(command, moved=DRAG_THRESHOLD_PX * 4)
+        self.assertEqual(2, len(command.preview.vertices))
 
     def test_the_preview_snaps_to_vertices_and_marks_new_ones(self) -> None:
         self._draw(A, B, B)

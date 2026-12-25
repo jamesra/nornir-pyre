@@ -76,6 +76,9 @@ def wheel_applies_relative_scale(controller: object) -> bool:
 _WHEEL_SCALE_DIVISOR = 50.0
 _WHEEL_SCALE_FINE_DIVISOR = 200.0
 
+# A press that moves less than this (screen px) before release is a click, not a drag. Chosen by feel.
+DRAG_THRESHOLD_PX = 5.0
+
 # Wheel notches closer together than this are one scale or rotate gesture, undone by one Ctrl+Z.
 # Chosen by feel: longer than the pause between finger strokes on the wheel.
 WHEEL_GESTURE_GAP_S = 1.0

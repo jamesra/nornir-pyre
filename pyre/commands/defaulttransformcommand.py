@@ -37,7 +37,7 @@ from pyre.controllers.transformcontroller import NO_POINT_REGISTRATION_NOTICE
 from pyre.registration_job import get_registration_job_runner
 import pyre.views.pointview
 from pyre.space import Space
-from pyre.commands.navigationcommandbase import NavigationCommandBase
+from pyre.commands.navigationcommandbase import DRAG_THRESHOLD_PX, NavigationCommandBase
 from pyre.container import IContainer
 from pyre.commands.extensions import GetKeyModifiers, GetMouseModifiers
 from pyre.commands.stos.actionmaphelpers import is_selected_glyph_group_press
@@ -48,8 +48,6 @@ from pyre.views.composite_display import (
     world_point_pair_for_composite_mouse,
 )
 from pyre.views.gltiles import is_rigid_transform
-
-REGION_DRAG_THRESHOLD_PX = 5.0
 
 DEFAULT_CURSOR_SHAPES: dict[ControlPointAction, Qt.CursorShape] = {
     ControlPointAction.NONE: Qt.CursorShape.ArrowCursor,
@@ -102,6 +100,7 @@ class DefaultTransformCommand(NavigationCommandBase):
     _pending_shift_glyph_click: bool = False
     _pending_selected_glyph_click: bool = False
     _left_press_qt: tuple[float, float] | None = None
+    hovered_tear_vertex: NDArray[np.floating] | None = None  # In display_space; a click starts a tear line there
 
     log: Logger = logging.Logger("DefaultTransformCommand")
 
@@ -260,6 +259,33 @@ class DefaultTransformCommand(NavigationCommandBase):
             else:
                 positions[space] = self._mouse_position_history[space]
         return PointPair(source=positions[Space.Source], target=positions[Space.Target])
+
+    def _tear_vertex_under(self, point: NDArray[np.floating]) -> NDArray[np.floating] | None:
+        """The tear vertex within reach of *point*, unless a control point is there too: those come first."""
+        display = self._transform_controller.mesh_display
+        if not display.tears or is_rigid_transform(self._transform_controller.TransformModel):
+            return None
+        vertex = display.tear_vertex_near(yx_host(point), self.display_space, PICK_TOLERANCE_PX / self.camera.scale)
+        if vertex is None or self._actionmap.find_interactions(point, 1 / self.camera.scale):  # type: ignore[call-arg]
+            return None
+        return vertex
+
+    def _hover_tear_vertex(self, point: NDArray[np.floating]) -> None:
+        """Highlight the tear vertex under the cursor."""
+        vertex = self._tear_vertex_under(point)
+        if vertex is not None:
+            self.parent.setCursor(Qt.CursorShape.PointingHandCursor)
+        if (vertex is None) != (self.hovered_tear_vertex is None) or (
+                vertex is not None and not np.array_equal(vertex, self.hovered_tear_vertex)):
+            self.hovered_tear_vertex = vertex
+            self.parent.update()
+
+    def _start_tear_at(self, vertex: NDArray[np.floating]) -> None:
+        """Start placing a tear line whose first vertex is *vertex*."""
+        self._commandqueue.put(self._action_to_command[ControlPointAction.DRAW_TEAR](
+            parent=self.parent, camera=self.camera, bounds=self._bounds, space=self.space,
+            commandqueue=self._commandqueue, origin=vertex))
+        self.execute()
 
     def _on_empty_click(self, point: NDArray[np.floating]) -> None:
         """Highlight the mesh line under a plain click when this panel shows mesh lines."""
@@ -595,7 +621,7 @@ class DefaultTransformCommand(NavigationCommandBase):
                     pos = event.position()
                     dx = float(pos.x()) - self._left_press_qt[0]
                     dy = float(pos.y()) - self._left_press_qt[1]
-                    if (dx * dx + dy * dy) < REGION_DRAG_THRESHOLD_PX * REGION_DRAG_THRESHOLD_PX:
+                    if (dx * dx + dy * dy) < DRAG_THRESHOLD_PX * DRAG_THRESHOLD_PX:
                         return
                 self._pending_empty_left_click = False
                 self._pending_shift_glyph_click = False
@@ -609,6 +635,7 @@ class DefaultTransformCommand(NavigationCommandBase):
             if not (event.buttons() & Qt.MouseButton.RightButton) and not (
                     event.buttons() & Qt.MouseButton.LeftButton):
                 self._update_cursor_for_possible_actions(selection_event_data)
+                self._hover_tear_vertex(point)
 
         finally:
             # Ensure we update the mouse position history
@@ -642,6 +669,10 @@ class DefaultTransformCommand(NavigationCommandBase):
         point = self._get_space_point(point_pair)
 
         if plain_empty_click:
+            vertex = self._tear_vertex_under(point)
+            if vertex is not None:
+                self._start_tear_at(vertex)
+                return
             self._on_empty_click(point)
 
         if pending_shift_glyph or pending_selected_glyph:
