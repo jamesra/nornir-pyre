@@ -6,6 +6,7 @@ Created on Oct 16, 2012
 from __future__ import annotations
 from dataclasses import dataclass
 import time
+from typing import TYPE_CHECKING
 import warnings
 
 import PyQt6.QtGui
@@ -75,11 +76,15 @@ GLYPH_TIMER_IDLE_MS = 100
 GLYPH_TIMER_REGISTRATION_MS = 200
 
 
+if TYPE_CHECKING:
+    from pyre.commands.stos.drawtearcommand import TearPreview
+
 # Overlay lines on top of the image, chosen by eye.
 TEAR_LINE_RGB = (255, 140, 0)
 HIGHLIGHT_START_RGB = (40, 90, 255)
 HIGHLIGHT_END_RGB = (255, 30, 30)
 OVERLAY_LINE_WIDTH_PX = 2
+TEAR_VERTEX_RADIUS_PX = 3
 HIGHLIGHT_LINE_WIDTH_PX = 5
 
 
@@ -752,8 +757,8 @@ class ImageTransformViewPanel(imagetransformpanelbase.ImageTransformPanelBase):
         """True when this panel draws control points at their target positions."""
         return self._view_type == ViewType.Composite or self.space == Space.Target
 
-    def _widget_xy(self, points_yx: NDArray[np.floating]) -> NDArray[np.floating] | None:
-        """Qt widget (x, y) of points in the coordinates this panel draws; None when it cannot be mapped."""
+    def _view_frame(self) -> tuple[NDArray[np.floating], NDArray[np.floating], NDArray[np.floating]] | None:
+        """(center, visible size, window size) of the drawn view, all (Y, X); None when it cannot be mapped."""
         if self.camera is None:
             return None
         lookat = self.camera.lookat
@@ -763,15 +768,36 @@ class ImageTransformViewPanel(imagetransformpanelbase.ImageTransformPanelBase):
                 lookat = display_lookat_for_composite(self.camera, self._transform_controller)
             except Exception:
                 return None
-        view_size = np.asarray(self.camera.visible_world_size, dtype=np.float64)
-        window_size = np.asarray(self.camera.window_size, dtype=np.float64)
+        center, view_size, window_size = (np.asarray(value, dtype=np.float64) for value in (
+            lookat, self.camera.visible_world_size, self.camera.window_size))
+        return center, view_size, window_size
+
+    def point_at_widget_xy(self, x: float, y: float) -> NDArray[np.floating] | None:
+        """The (Y, X) point this panel draws at a Qt widget position; inverse of ``widget_xy``."""
+        frame = self._view_frame()
+        if frame is None:
+            return None
+        center, view_size, window_size = frame
+        return center + (np.array([1.0 - y / window_size[0], x / window_size[1]]) - 0.5) * view_size
+
+    def widget_xy(self, points_yx: NDArray[np.floating]) -> NDArray[np.floating] | None:
+        """Qt widget (x, y) of points in the coordinates this panel draws; None when it cannot be mapped."""
+        frame = self._view_frame()
+        if frame is None:
+            return None
+        center, view_size, window_size = frame
         points = nornir_imageregistration.EnsureNumpyArray(points_yx, dtype=np.float64)
-        fraction = (points - np.asarray(lookat, dtype=np.float64)) / view_size + 0.5
+        fraction = (points - center) / view_size + 0.5
         return np.column_stack((fraction[:, 1] * window_size[1], (1.0 - fraction[:, 0]) * window_size[0]))
+
+    @property
+    def _tear_preview(self) -> TearPreview | None:
+        """The line being placed in this panel."""
+        return getattr(self._command, 'preview', None)  # Only DrawTearCommand has one.
 
     def _has_overlay(self) -> bool:
         display = self._transform_controller.mesh_display
-        return bool(self._settings.ui.show_control_point_ids or display.tears
+        return bool(self._settings.ui.show_control_point_ids or display.tears or self._tear_preview is not None
                     or (self.show_lines and display.highlighted_line is not None))
 
     def _paint_overlay(self, painter: PyQt6.QtGui.QPainter) -> None:
@@ -786,9 +812,35 @@ class ImageTransformViewPanel(imagetransformpanelbase.ImageTransformPanelBase):
         painter.setPen(PyQt6.QtGui.QPen(PyQt6.QtGui.QColor(*TEAR_LINE_RGB), OVERLAY_LINE_WIDTH_PX))
         for tear in display.tears:
             line = display.tear_points(tear, Space.Target if self._draws_target_points else Space.Source)
-            screen = None if line is None else self._widget_xy(line)
-            if screen is not None:
-                painter.drawPolyline(PyQt6.QtGui.QPolygonF([PyQt6.QtCore.QPointF(x, y) for x, y in screen]))
+            if line is not None:
+                self._paint_tear_line(painter, line)
+        preview = self._tear_preview
+        if preview is None:
+            return
+        self._paint_tear_line(painter, preview.vertices)
+        if preview.tip is None:
+            return
+        self._paint_tear_line(painter, np.vstack((preview.vertices[-1:], preview.tip)), vertices=False)
+        tip = self.widget_xy(preview.tip[np.newaxis])
+        if preview.snapped and tip is not None:
+            # A dot where the existing tear would get a new vertex; a ring around a vertex it already has.
+            painter.setBrush(PyQt6.QtGui.QColor(*TEAR_LINE_RGB) if preview.adds_vertex else Qt.BrushStyle.NoBrush)
+            radius = TEAR_VERTEX_RADIUS_PX * (1 if preview.adds_vertex else 2)
+            painter.drawEllipse(PyQt6.QtCore.QPointF(*tip[0]), radius, radius)
+
+    def _paint_tear_line(self, painter: PyQt6.QtGui.QPainter, line: NDArray[np.floating],
+                         vertices: bool = True) -> None:
+        """Draw a tear and the vertices that can be clicked."""
+        screen = self.widget_xy(line)
+        if screen is None:
+            return
+        points = [PyQt6.QtCore.QPointF(x, y) for x, y in screen]
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawPolyline(PyQt6.QtGui.QPolygonF(points))
+        if vertices:
+            painter.setBrush(PyQt6.QtGui.QColor(*TEAR_LINE_RGB))
+            for point in points:
+                painter.drawEllipse(point, TEAR_VERTEX_RADIUS_PX, TEAR_VERTEX_RADIUS_PX)
 
     def _paint_highlighted_line(self, painter: PyQt6.QtGui.QPainter) -> None:
         """Draw the picked mesh line blue at one control point and red at the other, the same in every window."""
@@ -798,7 +850,7 @@ class ImageTransformViewPanel(imagetransformpanelbase.ImageTransformPanelBase):
         controller = self._transform_controller
         points = nornir_imageregistration.EnsureNumpyArray(
             controller.TargetPoints if self._draws_target_points else controller.SourcePoints)
-        screen = self._widget_xy(points[list(ends)])
+        screen = self.widget_xy(points[list(ends)])
         if screen is None:
             return
         start, end = (PyQt6.QtCore.QPointF(x, y) for x, y in screen)
@@ -828,7 +880,7 @@ class ImageTransformViewPanel(imagetransformpanelbase.ImageTransformPanelBase):
         if points.shape[0] == 0:
             return
 
-        screen = self._widget_xy(points[:, 0:2] if self._draws_target_points else points[:, 2:4])
+        screen = self.widget_xy(points[:, 0:2] if self._draws_target_points else points[:, 2:4])
         if screen is None:
             return
 

@@ -17,6 +17,7 @@ from nornir_imageregistration.transforms.transform_type import TransformType
 from nornir_imageregistration.transforms import ConvertTransform
 from pyre.array_host import yx_host
 from pyre.commands.commandexceptions import RequiresSelectionError
+from pyre.mesh_display import PICK_TOLERANCE_PX
 from pyre.interfaces import ControlPointAction, SetSelectionCallable
 from pyre.observable import ObservableSet, SetOperation
 from pyre.selection_event_data import (
@@ -69,10 +70,6 @@ DEFAULT_CURSOR_SHAPES: dict[ControlPointAction, Qt.CursorShape] = {
 def _build_default_cursor_action_map() -> dict[ControlPointAction, QCursor]:
     # QCursor creation requires a live QGuiApplication, so keep it lazy.
     return {action: QCursor(shape) for action, shape in DEFAULT_CURSOR_SHAPES.items()}
-
-
-# How close (screen px) a click must be to a mesh line, or the cursor to a tear, to act on it. Chosen by eye.
-LINE_PICK_TOLERANCE_PX = 8
 
 
 class DefaultTransformCommand(NavigationCommandBase):
@@ -274,12 +271,12 @@ class DefaultTransformCommand(NavigationCommandBase):
             controller.TargetPoints if self.display_space == Space.Target else controller.SourcePoints,
             dtype=np.float64)
         controller.mesh_display.pick_line(yx_host(point), positions, self._view_type(),
-                                          LINE_PICK_TOLERANCE_PX / self.camera.scale)
+                                          PICK_TOLERANCE_PX / self.camera.scale)
 
     def _erase_tear_under_cursor(self) -> None:
         point = self._last_mouse_point_pair()[self.display_space]
         self._transform_controller.mesh_display.erase_tear(
-            yx_host(point), self.display_space, LINE_PICK_TOLERANCE_PX / self.camera.scale)
+            yx_host(point), self.display_space, PICK_TOLERANCE_PX / self.camera.scale)
 
     def on_key_down(self, event):
         if event.key() == Qt.Key.Key_T and event.modifiers() == Qt.KeyboardModifier.ShiftModifier:

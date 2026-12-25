@@ -208,6 +208,7 @@ def InitializeStateFromSettings(stos_transform_controller: TransformController,
         image_loader.create_image_viewmodel(load_result=load_result.source)
         image_loader.create_image_viewmodel(load_result=load_result.target)
         try:
+            stos_transform_controller.mesh_display.open_stos(restore_path)
             apply_stos_transform_to_controller(
                 stos_transform_controller,
                 load_result.stos.Transform,  # type: ignore[arg-type]

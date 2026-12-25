@@ -53,7 +53,7 @@ Navigation:
 Display:
     * L: Show or hide transform mesh lines in this window
     * Click a mesh line (while mesh lines are shown): Highlight it, blue at one end and red at the other, in every window that shows mesh lines. Click away from the lines to clear it
-    * T, then drag: Draw a line over a tear or damaged area, in any window. Mesh triangles it crosses are no longer drawn, so the image does not smear across the tear. Display only: the transform and the saved file do not change
+    * T: Place a line over a tear or damaged area, in any window. Each click adds a vertex; click the last vertex again to finish, or click an existing tear line to join it and finish. Near an existing vertex the line snaps to it (a ring); elsewhere on a line a dot shows where a vertex will be added. To fork a tear, make the first click on it. Esc drops the unfinished line. Right-drag and the scroll wheel still move the view. Mesh triangles the lines cross are no longer drawn, so the image does not smear across the tear. Display only: the transform and the .stos do not change. The lines are saved at once in a file beside the .stos (<name>.stos.tears.json) and come back when you open it
     * Shift+T: Remove the tear line under the cursor
     * F: Flip the source (mapped) image (also Transform → Flip Source Image)
 

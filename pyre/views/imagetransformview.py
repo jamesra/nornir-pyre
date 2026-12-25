@@ -421,7 +421,8 @@ class ImageTransformView(IImageTransformView):
             entry = cut_tiles.build_cut_tile_mesh_cpu(
                 self.transform, cut, grid_coords,
                 self._image_viewmodel.TextureSize,  # type: ignore[arg-type]
-                extrapolate=self._rbf_extrapolate_enabled())
+                extrapolate=self._rbf_extrapolate_enabled(),
+                geometry_cache=self._transform_controller.mesh_display.tile_geometry)
         else:
             entry = gltiles.build_tile_mesh_cpu(
                 self.transform,

@@ -8,6 +8,7 @@ triangles are used, less the strips that continue an outline edge a tear crosses
 
 from __future__ import annotations
 
+import dataclasses
 from collections.abc import Iterable
 from typing import TYPE_CHECKING, Any
 
@@ -123,17 +124,28 @@ class _TileBuilder:
                          np.column_stack((np.zeros_like(fan), fan, fan + 1)))
 
 
-def build_cut_tile_mesh_cpu(transform: Any, cut: CutMesh, grid_coords: tuple[int, int],
-                            texture_size: tuple[int, int], *, extrapolate: bool = True) -> TileMeshCpuEntry:
-    """CPU mesh of one source-image tile, warped into target space, with the torn triangles left out."""
-    from pyre.controllers.tile_mesh_cache import TileMeshCpuEntry
+@dataclasses.dataclass(frozen=True)
+class CutTileGeometry:
+    """One clipped tile. It depends on the source points and the cut only, so it outlives edits of target points."""
 
+    points: NDArray[np.floating]  # Vertices in source space, (N, 2)
+    triangles: NDArray[np.integer]
+    exact: NDArray[np.bool_]  # Vertices that lie in a drawn triangle and map with it
+    rows: NDArray[np.integer]  # Control points of that triangle, for the exact vertices
+    weights: NDArray[np.floating]  # Their barycentric weights
+    # Control points that carry each vertex while they are dragged; None for a grid, patched from its lattice.
+    drag_rows: NDArray[np.integer] | None
+    drag_weights: NDArray[np.floating] | None
+
+
+def _tile_geometry(transform: Any, source: NDArray[np.floating], cut: CutMesh, grid_coords: tuple[int, int],
+                   texture_size: tuple[int, int]) -> CutTileGeometry:
+    """Clip the drawn triangles, and the image beyond them, to one tile."""
+    # An RBF bends inside a control-point triangle, so it also needs the lattice cells there.
+    piecewise_affine = isinstance(transform, IGridTransform) or transform.type == TransformType.MESH
     rect = gltiles._tile_bounding_rect(grid_coords, texture_size)
     low = np.array(rect.BottomLeft, dtype=np.float64)
     high = low + np.array(rect.Size, dtype=np.float64)
-    source, target = mesh_tears.host_control_points(transform)
-    # An RBF bends inside a control-point triangle, so it also needs the lattice cells there.
-    piecewise_affine = isinstance(transform, IGridTransform) or transform.type == TransformType.MESH
     lattice = gltiles._tile_grid_points(rect).astype(np.float64)
     cells = lattice[scipy.spatial.Delaunay(lattice).simplices]
     hull = -scipy.spatial.ConvexHull(source).equations  # Inside is >= 0.
@@ -171,34 +183,56 @@ def build_cut_tile_mesh_cpu(transform: Any, cut: CutMesh, grid_coords: tuple[int
         builder.add_polygons(pieces, -1)
 
     if builder.count == 0:
-        empty = np.zeros((0, 8), dtype=np.float32)
-        return TileMeshCpuEntry(vertices=empty, indices=np.zeros(0, dtype=np.uint16))
+        empty = np.empty((0, 2))
+        return CutTileGeometry(empty, np.empty((0, 3), dtype=np.intp), np.empty(0, dtype=bool),
+                               np.empty((0, 3), dtype=np.intp), np.empty((0, 3)), None, None)
     points, owners = np.vstack(builder.points), np.concatenate(builder.owners)
     # Neighbouring triangles repeat their shared corners; merging keeps large grids within 16-bit indices.
     _, first, merged = np.unique(points, axis=0, return_index=True, return_inverse=True)
     points, owners = points[first], owners[first]
-    triangles = merged.reshape(-1)[np.vstack(builder.triangles)]
     if len(points) > np.iinfo(np.uint16).max:
         raise ValueError(f"Tile {grid_coords} needs {len(points)} vertices; tile meshes have 16-bit indices")
+    exact = (owners >= 0) & piecewise_affine
+    rows = cut.simplices[owners[exact]]
+    weights, _ = barycentric_weights_in_triangle(points[exact], *(source[rows[:, k]] for k in range(3)))
+    # The stencil only reads the source columns of a vertex row.
+    drag_rows, drag_weights = gltiles._mesh_barycentric_stencil(
+        np.column_stack((np.zeros((len(points), 3)), points[:, ::-1])), transform)
+    if drag_rows is not None and drag_weights is not None:
+        drag_rows[exact], drag_weights[exact] = rows, weights
+    return CutTileGeometry(points, merged.reshape(-1)[np.vstack(builder.triangles)], exact, rows, weights,
+                           drag_rows, drag_weights)
 
-    in_mesh = owners >= 0
-    mapped = np.empty_like(points)
-    exact = in_mesh & piecewise_affine
-    if exact.any():
-        rows = cut.simplices[owners[exact]]
-        weights, _ = barycentric_weights_in_triangle(points[exact], *(source[rows[:, k]] for k in range(3)))
-        mapped[exact] = apply_barycentric_stencil(rows, weights, target)
-    if not exact.all():
-        mapped[~exact] = gltiles._point_pairs_to_numpy_f64(
-            mesh_hull_affine.map_points(transform, points[~exact], forward=True, extrapolate=extrapolate))
+
+def build_cut_tile_mesh_cpu(transform: Any, cut: CutMesh, grid_coords: tuple[int, int],
+                            texture_size: tuple[int, int], *, extrapolate: bool = True,
+                            geometry_cache: dict[tuple, CutTileGeometry] | None = None) -> TileMeshCpuEntry:
+    """CPU mesh of one source-image tile, warped into target space, with the torn triangles left out.
+
+    :param geometry_cache: Tiles already clipped for this *cut*; read and added to.
+    """
+    from pyre.controllers.tile_mesh_cache import TileMeshCpuEntry
+
+    source, target = mesh_tears.host_control_points(transform)
+    key = (*grid_coords, *(int(v) for v in texture_size))
+    tile = None if geometry_cache is None else geometry_cache.get(key)
+    if tile is None:
+        tile = _tile_geometry(transform, source, cut, grid_coords, texture_size)
+        if geometry_cache is not None:
+            geometry_cache[key] = tile
+    if len(tile.points) == 0:
+        return TileMeshCpuEntry(vertices=np.zeros((0, 8), dtype=np.float32), indices=np.zeros(0, dtype=np.uint16))
+
+    mapped = np.empty_like(tile.points)
+    if tile.exact.any():
+        mapped[tile.exact] = apply_barycentric_stencil(tile.rows, tile.weights, target)
+    if not tile.exact.all():
+        mapped[~tile.exact] = gltiles._point_pairs_to_numpy_f64(
+            mesh_hull_affine.map_points(transform, tile.points[~tile.exact], forward=True, extrapolate=extrapolate))
     vertices = gltiles._render_data_with_cached_simplices(
-        np.hstack((mapped, points)), rect, Space.Source, triangles, require_valid_topology=False)
-
-    # Which control points carry a vertex while they are dragged; None for a grid, patched from its lattice.
-    stencil, stencil_weights = gltiles._mesh_barycentric_stencil(vertices, transform)
-    if stencil is not None and exact.any():
-        stencil[exact], stencil_weights[exact] = rows, weights  # type: ignore[index]
+        np.hstack((mapped, tile.points)), gltiles._tile_bounding_rect(grid_coords, texture_size), Space.Source,
+        tile.triangles, require_valid_topology=False)
     return TileMeshCpuEntry(
-        vertices=vertices, indices=triangles.flatten().astype(np.uint16), point_count=len(points),
-        cp_indices=stencil, cp_weights=stencil_weights,
-        cp_targets=None if stencil is None else target.copy())
+        vertices=vertices, indices=tile.triangles.flatten().astype(np.uint16), point_count=len(tile.points),
+        cp_indices=tile.drag_rows, cp_weights=tile.drag_weights,
+        cp_targets=None if tile.drag_rows is None else target.copy())

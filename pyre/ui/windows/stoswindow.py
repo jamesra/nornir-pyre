@@ -1526,7 +1526,7 @@ class StosWindow(PyreWindowBase):
             load_result.stos.Transform,  # type: ignore[arg-type]
             settings.stos.open_mesh_transforms_as,
         )
-        stos_transform_controller.mesh_display.open_stos(os.path.normcase(os.path.abspath(filename)))
+        stos_transform_controller.mesh_display.open_stos(filename)
         stos_transform_controller.TransformModel = transform
         # Do not rebase composite to framing from the previous file/transform.
         stos_transform_controller.discard_composite_display_cache()
@@ -1937,6 +1937,7 @@ class StosWindow(PyreWindowBase):
 
             if initiator is not None:
                 initiator._settings.stos.stos_filename = saved_path
+                initiator._transform_controller.mesh_display.stos_saved(saved_path)
                 StosWindow.update_window_titles(
                     initiator._settings, initiator._window_manager)
             if cls._folder_browser is not None:

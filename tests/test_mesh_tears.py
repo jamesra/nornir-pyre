@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
+import dataclasses
+import os
+import tempfile
 import unittest
+from pathlib import Path
+from unittest.mock import patch
 
 import numpy as np
 import scipy.spatial
@@ -10,10 +15,12 @@ from nornir_imageregistration.transforms import ConvertTransform, MeshWithRBFFal
 from nornir_imageregistration.transforms.transform_type import TransformType
 from numpy.typing import NDArray
 
+from pyre import tears_file
 from pyre.controllers.transformcontroller import TransformController
 from pyre.interfaces.viewtype import ViewType
 from pyre.mesh_tears import (
     CutMesh,
+    MeshCutter,
     Tear,
     _signed_double_areas,
     cut_mesh,
@@ -131,6 +138,39 @@ class TestCutMesh(unittest.TestCase):
         self.assertEqual((0, 0, 0), (len(cut.removed), cut.rebuilt_count, len(cut.torn_hull_edges)))
 
 
+class TestMeshCutter(unittest.TestCase):
+    """Reusing earlier results must give what cutting from scratch gives."""
+
+    def test_every_kind_of_edit_matches_a_fresh_cut(self) -> None:
+        rng = np.random.default_rng(11)
+        source, target = (points.copy() for points in host_control_points(_torn_mesh()))
+        simplices = scipy.spatial.Delaunay(source).simplices
+        gap = IMAGE_SIDE_PX / 2 + GAP_PX / 2
+        tears = [SHORT_TEAR, Tear(Space.Target, np.array([[200.0, gap], [900.0, gap + 60.0], [1500.0, gap]]))]
+        cutter = MeshCutter()
+        reused = 0
+        previous = None
+        for step in range(120):
+            kind = step % 6
+            if kind < 3:  # One target point, by a little or a lot.
+                target[rng.integers(len(target))] += rng.normal(0, (3.0, 40.0, 150.0)[kind], 2)
+            elif kind == 3:
+                source[rng.integers(len(source))] += rng.normal(0, 10.0, 2)
+                simplices = scipy.spatial.Delaunay(source).simplices
+            elif kind == 4:
+                space = Space.Target if step % 4 else Space.Source
+                tears.append(Tear(space, rng.uniform(300, IMAGE_SIDE_PX - 300, (3, 2))))
+            elif len(tears) > 2:
+                tears.pop(int(rng.integers(len(tears))))
+            cut = cutter.cut(source, target, simplices, tears)
+            fresh = cut_mesh(source, target, simplices, tears)
+            for field in dataclasses.fields(CutMesh):
+                np.testing.assert_array_equal(getattr(cut, field.name), getattr(fresh, field.name), err_msg=str(step))
+            reused += cut is previous
+            previous = cut
+        self.assertGreater(reused, 0)
+
+
 class TestCutTiles(unittest.TestCase):
 
     def _tiles(self, model: object, *tears: Tear) -> list:
@@ -206,20 +246,78 @@ class TestMeshDisplayState(unittest.TestCase):
         self.assertIsNone(self.display.cut_mesh())
         np.testing.assert_array_equal(before, self.controller.copy_points())
 
-    def test_moving_a_point_updates_the_cut(self) -> None:
+    def test_the_cut_is_looked_up_until_something_changes(self) -> None:
         self.display.set_tears((SHORT_TEAR,))
         first = self.display.cut_mesh()
-        self.assertIs(first, self.display.cut_mesh())
-        self.controller.MovePoint(0, ImageDX=5.0, ImageDY=0.0, space=Space.Target)
-        self.assertIsNot(first, self.display.cut_mesh())
+        with patch('pyre.mesh_tears.host_control_points') as read_points:
+            for view in (ViewType.Source, ViewType.Target, ViewType.Composite):
+                self.display.line_simplices(view)
+            self.assertIs(first, self.display.cut_mesh())
+        read_points.assert_not_called()
 
-    def test_tears_come_back_with_their_file(self) -> None:
-        self.display.open_stos('a.stos')
+    def test_moving_a_target_point_keeps_the_cut_and_the_clipped_tiles(self) -> None:
         self.display.set_tears((SHORT_TEAR,))
-        self.display.open_stos('b.stos')
-        self.assertEqual((), self.display.tears)
-        self.display.open_stos('a.stos')
-        self.assertEqual((SHORT_TEAR,), self.display.tears)
+        model = self.controller.TransformModel
+        cut = self.display.cut_mesh()
+        assert cut is not None
+
+        def build() -> np.ndarray:
+            return cut_tiles.build_cut_tile_mesh_cpu(
+                model, cut, (0, 0), (TILE_PX, TILE_PX), geometry_cache=self.display.tile_geometry).vertices
+
+        before = build()
+        source, _ = host_control_points(model)
+        away = int(np.argmin(np.linalg.norm(source - 200.0, axis=1)))
+        self.assertNotIn(away, cut.removed)
+        self.controller.MovePoint(away, ImageDX=5.0, ImageDY=0.0, space=Space.Target)
+        with patch('pyre.mesh_tears.triangles_crossed_by_line') as retest, \
+                patch('pyre.mesh_tears._refill_cavity') as refill:
+            self.assertIs(cut, self.display.cut_mesh())
+        retest.assert_not_called()
+        refill.assert_not_called()
+        with patch('pyre.views.cut_tiles._tile_geometry') as clip:
+            after = build()
+        clip.assert_not_called()
+        self.assertFalse(np.array_equal(before, after), "the moved point must still show")
+
+    def test_moving_a_source_point_cuts_again(self) -> None:
+        self.display.set_tears((SHORT_TEAR,))
+        first = self.display.cut_mesh()
+        self.controller.MovePoint(0, ImageDX=5.0, ImageDY=0.0, space=Space.Source)
+        self.assertIsNot(first, self.display.cut_mesh())
+        self.assertEqual({}, self.display.tile_geometry)
+
+    def test_tears_are_saved_with_their_file_and_space(self) -> None:
+        target_tear = Tear(Space.Target, np.array([[1.25, 2.5], [30.0, 40.0], [55.0, 60.0]]))
+        with tempfile.TemporaryDirectory() as folder:
+            a, b, manual = (os.path.join(folder, name) for name in ('a.stos', 'b.stos', 'manual.stos'))
+            self.display.open_stos(a)
+            self.display.set_tears((SHORT_TEAR, target_tear))
+            self.display.open_stos(b)
+            self.assertEqual((), self.display.tears)
+            # A new Pyre session reads them back without a Save.
+            reopened = TransformController(_torn_mesh()).mesh_display
+            reopened.open_stos(a)
+            self.assertEqual([Space.Source, Space.Target], [tear.space for tear in reopened.tears])
+            for saved, drawn in zip(reopened.tears, (SHORT_TEAR, target_tear), strict=True):
+                np.testing.assert_allclose(saved.points, drawn.points)
+            # Saving the .stos elsewhere takes them along; removing the last tear removes the file.
+            reopened.stos_saved(manual)
+            self.assertEqual(2, len(tears_file.load_tears(manual)))
+            reopened.set_tears(())
+            self.assertEqual(['a.stos.tears.json'], os.listdir(folder))
+
+    def test_a_bad_tears_file_is_reported_and_left_alone(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            stos = os.path.join(folder, 'a.stos')
+            for text in ('not json', '{"schema": "other"}',
+                         '{"schema": "pyre.tears/1", "tears": [{"space": "sideways", "points_yx": [[0, 0], [1, 1]]}]}'):
+                Path(tears_file.tears_path(stos)).write_text(text, encoding='utf-8')
+                with patch('pyre.mesh_display.get_registration_job_runner') as runner:
+                    self.display.open_stos(stos)
+                runner.return_value.show_notice.assert_called_once()
+                self.assertEqual((), self.display.tears)
+                self.assertEqual(text, Path(tears_file.tears_path(stos)).read_text(encoding='utf-8'))
 
     def test_every_window_shows_the_same_lines_once_there_is_a_tear(self) -> None:
         self.display.set_tears((SHORT_TEAR,))

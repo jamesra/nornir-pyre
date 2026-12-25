@@ -35,12 +35,10 @@ class _LassoOverlay(QWidget):
     """Mouse-transparent polyline drawn over the GL panel during lasso select."""
 
     _path: list[QPoint]
-    _closed: bool  # Join the end back to the start
 
-    def __init__(self, parent: QWidget, closed: bool) -> None:
+    def __init__(self, parent: QWidget) -> None:
         super().__init__(parent)
         self._path = []
-        self._closed = closed
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setGeometry(parent.rect())
@@ -58,7 +56,7 @@ class _LassoOverlay(QWidget):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setPen(QPen(QColor(255, 220, 0, 230), 1, Qt.PenStyle.DashLine))
         painter.drawPolyline(QPolygon(self._path))
-        if self._closed and len(self._path) >= 3:
+        if len(self._path) >= 3:
             painter.drawLine(self._path[-1], self._path[0])
 
 
@@ -81,7 +79,6 @@ def indices_in_region(
 class RegionSelectCommand(NavigationCommandBase):
     """Drag a box or lasso over control points, then replace or shift-add/remove the selection."""
 
-    _path_is_closed: bool = True
     claims_escape = True  # Escape abandons the drag; keep it from the window cancel shortcut
 
     _selected_points: ObservableSet[int]
@@ -174,7 +171,7 @@ class RegionSelectCommand(NavigationCommandBase):
             self._rubber_band.show()
             return
         if self._lasso_overlay is None:
-            self._lasso_overlay = _LassoOverlay(self.parent, closed=self._path_is_closed)
+            self._lasso_overlay = _LassoOverlay(self.parent)
         self._sync_overlay_geometry()
         self._lasso_overlay.set_path([QPoint(int(x), int(y)) for x, y in self._path_qt])
 
@@ -262,16 +259,14 @@ class RegionSelectCommand(NavigationCommandBase):
 
     def execute(self) -> None:
         try:
-            self._apply_path(self._world_path())
+            world = self._world_path()
+            hits: set[int] = set()
+            if self._controlpointmap is not None:
+                hits = indices_in_region(self._controlpointmap, self._shape, world)
+                apply_selection_set_operation(self._selected_points, hits, self._set_operation)
         finally:
             self._hide_overlay()
             super().execute()
-
-    def _apply_path(self, world: NDArray[np.floating]) -> None:
-        """Act on the finished drag, given in panel world coordinates."""
-        if self._controlpointmap is not None:
-            hits = indices_in_region(self._controlpointmap, self._shape, world)
-            apply_selection_set_operation(self._selected_points, hits, self._set_operation)
 
     def subscribe_to_parent(self) -> None:
         self._bind_mouse_events()

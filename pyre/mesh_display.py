@@ -1,11 +1,13 @@
 """What the user has drawn or picked on the displayed mesh: tear lines and one highlighted mesh line.
 
 One :class:`MeshDisplayState` hangs off each ``TransformController`` so every window shows the same thing.
-Display only: nothing here changes the transform, registration, or a saved ``.stos``.
+Display only: nothing here changes the transform, registration, or a saved ``.stos``. Tears are kept in a file
+beside the ``.stos`` (``pyre.tears_file``).
 """
 
 from __future__ import annotations
 
+import dataclasses
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
@@ -14,22 +16,35 @@ import numpy as np
 from nornir_imageregistration.transforms import ITriangulatedTargetSpace
 from numpy.typing import NDArray
 
-from pyre import mesh_tears
+from pyre import mesh_hull_affine, mesh_tears, tears_file
 from pyre.interfaces.viewtype import ViewType
-from pyre.mesh_tears import CutMesh, Tear, triangle_edges
+from pyre.mesh_tears import (
+    CutMesh,
+    MeshCutter,
+    Tear,
+    closest_points_on_segments,
+    distance_to_segments,
+    triangle_edges,
+    with_vertex,
+)
+from pyre.registration_job import get_registration_job_runner
 from pyre.space import Space
 
 if TYPE_CHECKING:
     from pyre.controllers.transformcontroller import TransformController
+    from pyre.views.cut_tiles import CutTileGeometry
 
 
-def distance_to_segments(point: NDArray[np.floating], starts: NDArray[np.floating],
-                         ends: NDArray[np.floating]) -> NDArray[np.floating]:
-    """Distance from *point* to each segment."""
-    along = ends - starts
-    length_sq = np.maximum((along ** 2).sum(axis=1), np.finfo(np.float64).tiny)
-    t = np.clip(((point - starts) * along).sum(axis=1) / length_sq, 0.0, 1.0)
-    return np.linalg.norm(starts + t[:, np.newaxis] * along - point, axis=1)
+# How close (screen px) a click must be to a mesh line, tear line or tear vertex to act on it. Chosen by eye.
+PICK_TOLERANCE_PX = 8
+
+
+@dataclasses.dataclass(frozen=True)
+class TearSnap:
+    """Where a click near an existing tear lands."""
+
+    point: NDArray[np.floating]  # In the space asked about
+    tear: Tear | None  # The tear to give a new vertex at `point`; None when the click is on a vertex
 
 
 class MeshDisplayState:
@@ -37,11 +52,13 @@ class MeshDisplayState:
 
     _controller: TransformController
     _tears: tuple[Tear, ...]
-    _tears_by_stos: dict[str, tuple[Tear, ...]]
     _stos_path: str | None
     _highlighted_ids: tuple[int, int] | None
     _cut: CutMesh | None
-    _cut_points: tuple[NDArray[np.floating], NDArray[np.floating]] | None
+    _cut_generation: int  # tile_mesh_cache.generation that _cut was made for
+    _cutter: MeshCutter
+    _tile_geometry: dict[tuple, CutTileGeometry]  # Clipped tiles of _tile_geometry_cut
+    _tile_geometry_cut: CutMesh | None
     _mapped_tears: dict[int, NDArray[np.floating]]
     _mapped_tears_stale: bool
     _repaint_listeners: list[Callable[[], None]]
@@ -49,11 +66,13 @@ class MeshDisplayState:
     def __init__(self, controller: TransformController) -> None:
         self._controller = controller
         self._tears = ()
-        self._tears_by_stos = {}
         self._stos_path = None
         self._highlighted_ids = None
         self._cut = None
-        self._cut_points = None
+        self._cut_generation = -1
+        self._cutter = MeshCutter()
+        self._tile_geometry = {}
+        self._tile_geometry_cut = None
         self._mapped_tears = {}
         self._mapped_tears_stale = False
         self._repaint_listeners = []
@@ -73,17 +92,34 @@ class MeshDisplayState:
         return self._tears
 
     def set_tears(self, tears: tuple[Tear, ...]) -> None:
-        """Replace the tear lines and redraw the warped image."""
+        """Replace the tear lines, save them beside the open ``.stos``, and redraw the warped image."""
         self._show_tears(tears)
+        self._save_tears()
         self._controller.tile_mesh_cache.clear()
         self._controller.FireOnChangeEvent()
 
     def open_stos(self, path: str) -> None:
-        """Show the tears drawn earlier in this session for *path*; call before its transform is installed."""
-        if self._stos_path is not None:
-            self._tears_by_stos[self._stos_path] = self._tears
+        """Show the tears saved with the ``.stos`` at *path*; call before its transform is installed."""
         self._stos_path = path
-        self._show_tears(self._tears_by_stos.get(path, ()))
+        try:
+            tears = tears_file.load_tears(path)
+        except (OSError, ValueError) as e:
+            tears = ()
+            get_registration_job_runner().show_notice(f"Tear lines not loaded: {e}")
+        self._show_tears(tears)
+
+    def stos_saved(self, path: str) -> None:
+        """Keep the tears with the ``.stos`` just written to *path*, from now on the open file."""
+        self._stos_path = path
+        self._save_tears()
+
+    def _save_tears(self) -> None:
+        if self._stos_path is None:
+            return
+        try:
+            tears_file.save_tears(self._stos_path, self._tears)
+        except OSError as e:
+            get_registration_job_runner().show_notice(f"Tear lines not saved: {e}")
 
     def _show_tears(self, tears: tuple[Tear, ...]) -> None:
         self._tears = tears
@@ -116,11 +152,52 @@ class MeshDisplayState:
             if frozen:
                 return None
             to_space = self._controller.Transform if space == Space.Target else self._controller.InverseTransform
-            mapped = nornir_imageregistration.EnsureNumpyArray(to_space(tear.points, extrapolate=True),
-                                                               dtype=np.float64)
-            self._mapped_tears[id(tear)] = mapped[np.isfinite(mapped).all(axis=1)]
+            self._mapped_tears[id(tear)] = nornir_imageregistration.EnsureNumpyArray(
+                to_space(tear.points, extrapolate=True), dtype=np.float64)
         mapped = self._mapped_tears[id(tear)]
-        return mapped if len(mapped) >= 2 else None
+        return mapped if np.all(np.isfinite(mapped)) else None
+
+    def snap_to_tear(self, point: NDArray[np.floating], space: Space, tolerance: float) -> TearSnap | None:
+        """The nearest tear vertex within *tolerance* of *point* (in *space*), else the nearest place on a tear."""
+        best: TearSnap | None = None
+        best_distance = tolerance
+        lines = [(tear, line) for tear in self._tears if (line := self.tear_points(tear, space)) is not None]
+        for _, line in lines:
+            distance = np.linalg.norm(line - point, axis=1)
+            nearest = int(np.argmin(distance))
+            if distance[nearest] <= best_distance:
+                best, best_distance = TearSnap(line[nearest], None), float(distance[nearest])
+        if best is not None:
+            return best
+        for tear, line in lines:
+            closest = closest_points_on_segments(point, line[:-1], line[1:])
+            distance = np.linalg.norm(closest - point, axis=1)
+            nearest = int(np.argmin(distance))
+            if distance[nearest] <= best_distance:
+                best, best_distance = TearSnap(closest[nearest], tear), float(distance[nearest])
+        return best
+
+    def add_tear(self, line: NDArray[np.floating], space: Space, joins: list[TearSnap]) -> None:
+        """Add a tear drawn in *space*, giving every tear it joins between vertices a vertex there."""
+        tears = list(self._tears)
+        for join in joins:
+            for i, existing in enumerate(self._tears):
+                if existing is join.tear:
+                    vertex = self._point_in_space(join.point, space, existing.space)
+                    tears[i] = Tear(existing.space, with_vertex(tears[i].points, vertex))
+        self.set_tears((*tears, Tear(space, line)))
+
+    def _point_in_space(self, point: NDArray[np.floating], from_space: Space,
+                        to_space: Space) -> NDArray[np.floating]:
+        """The point of *to_space* that ``tear_points`` shows at *point* in *from_space*."""
+        if from_space == to_space:
+            return point
+        fn = self._controller.Transform if to_space == Space.Target else self._controller.InverseTransform
+        mapped = nornir_imageregistration.EnsureNumpyArray(fn(point.reshape(1, 2), extrapolate=True),
+                                                           dtype=np.float64).reshape(2)
+        if to_space == Space.Source:
+            mapped = mesh_hull_affine.source_under_target(self._controller.TransformModel, point, mapped)
+        return mapped
 
     def _on_transform_changed(self, *_args: object) -> None:
         self._mapped_tears_stale = True
@@ -133,22 +210,30 @@ class MeshDisplayState:
     def cut_mesh(self) -> CutMesh | None:
         """The triangles drawn while there are tears; None when the whole mesh is drawn.
 
-        Kept as it was during a drag: tile vertices are patched in place then and refer to these triangles.
+        Called for every tile and line layer, so it answers from the cache until the controller drops its tile
+        meshes, which it does whenever the points change. During a drag it stays as it was: tile vertices are
+        patched in place then and refer to these triangles.
         """
         if not self._tears:
             return None
-        if self._cut is not None and self._controller.interactive_edit_in_progress:
+        generation = self._controller.tile_mesh_cache.generation
+        if self._cut is not None and (generation == self._cut_generation
+                                      or self._controller.interactive_edit_in_progress):
             return self._cut
         model = self._controller.TransformModel
         simplices = mesh_tears.display_simplices(model)
         if simplices is None:
             return None
-        points = mesh_tears.host_control_points(model)
-        if self._cut is None or self._cut_points is None or not all(
-                np.array_equal(old, new) for old, new in zip(self._cut_points, points, strict=True)):
-            self._cut = mesh_tears.cut_mesh(*points, simplices, self._tears)
-            self._cut_points = tuple(p.copy() for p in points)  # type: ignore[assignment]
-        return self._cut
+        cut = self._cutter.cut(*mesh_tears.host_control_points(model), simplices, self._tears)
+        if cut is not self._tile_geometry_cut:
+            self._tile_geometry, self._tile_geometry_cut = {}, cut
+        self._cut, self._cut_generation = cut, generation
+        return cut
+
+    @property
+    def tile_geometry(self) -> dict[tuple, CutTileGeometry]:
+        """Clipped tiles kept for the current ``cut_mesh``; emptied when that changes."""
+        return self._tile_geometry
 
     def line_simplices(self, view_type: ViewType | None) -> NDArray[np.integer] | None:
         """Triangles whose edges a panel shows as mesh lines.
