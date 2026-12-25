@@ -657,7 +657,9 @@ def patch_tile_vertices_from_stencil(
         return None
     if base_targets is not None:
         base = np.asarray(base_targets, dtype=np.float64)
-        if base.shape != target.shape:
+        # A drag appends virtual corner points to a host mesh (_inject_virtual_boundary_points), so *target* may
+        # have more rows than when the vertices were mapped; the rows the stencil names are the same.
+        if int(indices[blend_mask].max()) >= min(len(base), len(target)):
             return None
         previous = apply_barycentric_stencil(indices[blend_mask], old_weights[blend_mask], base)
         mapped = mapped - previous + np.column_stack(

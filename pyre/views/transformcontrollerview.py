@@ -311,6 +311,11 @@ class TransformControllerView:
             self._apply_selection_texture(0)
             return
 
+        if self._controlpoint_view is not None and value.shape[0] != self._controlpoint_view.num_points:
+            # The selection can change before the point buffer catches up with added, removed or virtual points.
+            self._selection_mask = None
+            self._sync_control_points_from_controller()
+
         if self._controlpoint_view is not None and value.shape[0] != self._controlpoint_view.num_points:  # type: ignore[union-attr]
             raise ValueError("Selected array must have the same number of elements as the control points")
 

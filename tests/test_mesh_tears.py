@@ -7,6 +7,7 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import numpy as np
@@ -29,7 +30,7 @@ from pyre.mesh_tears import (
     triangles_crossed_by_line,
 )
 from pyre.space import Space
-from pyre.views import cut_tiles
+from pyre.views import cut_tiles, gltiles
 
 IMAGE_SIDE_PX = 2000.0
 TILE_PX = 1024
@@ -279,6 +280,36 @@ class TestMeshDisplayState(unittest.TestCase):
             after = build()
         clip.assert_not_called()
         self.assertFalse(np.array_equal(before, after), "the moved point must still show")
+
+    def test_dragging_a_point_moves_the_cut_image(self) -> None:
+        # On a host (no CuPy) mesh, as in the installed Pyre, a drag also appends virtual corner points.
+        self.display.set_tears((SHORT_TEAR,))
+        for image_shape in (None, (int(IMAGE_SIDE_PX), int(IMAGE_SIDE_PX))):
+            with self.subTest(virtual_points=image_shape is not None):
+                cut = self.display.cut_mesh()
+                assert cut is not None
+                model = self.controller.TransformModel
+                entry = cut_tiles.build_cut_tile_mesh_cpu(model, cut, (0, 0), (TILE_PX, TILE_PX))
+                tile = SimpleNamespace(is_rigid_quad=False, mesh_populated=True, cp_indices=entry.cp_indices,
+                                       cp_weights=entry.cp_weights, cp_targets=entry.cp_targets,
+                                       vertex_buffer=SimpleNamespace(data=entry.vertices))
+                source, target = host_control_points(model)
+                point = int(np.argmin(np.linalg.norm(source - 400.0, axis=1)))
+                count = self.controller.NumPoints
+                with patch.object(self.controller, '_image_shapes_for_virtual_points',
+                                  return_value=(image_shape, image_shape)):
+                    self.controller.begin_interactive_edit(Space.Target)
+                self.assertEqual(image_shape is not None, self.controller.NumPoints > count)
+                for _ in range(2):
+                    self.controller.MovePoint(point, ImageDX=7.0, ImageDY=4.0, space=Space.Target)
+                    live_source, live_target = host_control_points(model)
+                    self.assertTrue(gltiles.try_patch_tile_vertices_from_stencil(
+                        tile, live_target, live_source, np.array([point]), Space.Target))  # type: ignore[arg-type]
+                self.controller.end_interactive_edit()
+                at_point = np.all(np.isclose(entry.vertices[:, [4, 3]], source[point], atol=0.01), axis=1)
+                self.assertEqual(1, int(at_point.sum()))
+                np.testing.assert_allclose(tile.vertex_buffer.data[at_point][0, [1, 0]], target[point] + [8.0, 14.0],
+                                           atol=0.01)
 
     def test_moving_a_source_point_cuts_again(self) -> None:
         self.display.set_tears((SHORT_TEAR,))

@@ -15,6 +15,10 @@ Pyre shows new sections once after each upgrade (**Help → What's New** shows t
 
 ## 1.8.25 — not yet released
 
+- **Fix: the image follows a control point while you drag it, with tear lines too.** With any tear line drawn, the point moved but the Composite image stayed still until you let go.
+- **Fix: the selection highlight updates at the start of a drag.** It could fail with an error in the log.
+<!-- 2026-12-24. Host (no CuPy) meshes append 8 virtual corner points during a drag; the relative stencil patch refused because the target row count had changed. -->
+
 ## 1.8.24 — 2026-12-24
 
 - **Fix: the view updates smoothly again while you drag a point.** With a tear line or a highlighted mesh line on screen, every repaint was slow enough that the view could stop following the mouse.
