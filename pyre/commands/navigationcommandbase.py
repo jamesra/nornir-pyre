@@ -16,10 +16,12 @@ from pyre.array_host import yx_host
 
 import abc
 import math
+import time
 import pyre
 from pyre.selection_event_data import PointPair
 import pyre.ui
 from pyre.interfaces import StatusChangeCallback
+from pyre.commands.transform_undo import save_points_undo, save_rigid_undo
 from pyre.commands.uicommandbase import UICommandBase, InstantCommandBase
 from pyre.interfaces.managers import ICommandHistory, ICommandQueue
 from pyre.space import Space
@@ -74,6 +76,10 @@ def wheel_applies_relative_scale(controller: object) -> bool:
 _WHEEL_SCALE_DIVISOR = 50.0
 _WHEEL_SCALE_FINE_DIVISOR = 200.0
 
+# Wheel notches closer together than this are one scale or rotate gesture, undone by one Ctrl+Z.
+# Chosen by feel: longer than the pause between finger strokes on the wheel.
+WHEEL_GESTURE_GAP_S = 1.0
+
 
 def wheel_keyboard_modifiers(event: QWheelEvent) -> Qt.KeyboardModifier:
     """Live keyboard modifiers for a wheel event (event bits can lag on Windows)."""
@@ -117,6 +123,9 @@ class NavigationCommandBase(UICommandBase, abc.ABC):
     _commandqueue: ICommandQueue
 
     config = Provide[IContainer.config]
+
+    # time.monotonic() of the last wheel notch that changed the transform, shared by every panel's command.
+    _last_wheel_edit_s: float = -math.inf
 
     @property
     def history_manager(self) -> ICommandHistory:
@@ -297,6 +306,19 @@ class NavigationCommandBase(UICommandBase, abc.ABC):
         else:
             raise ValueError("Unknown space")
 
+    def _save_wheel_undo(self) -> None:
+        """Save the transform for Ctrl+Z before the first notch of a wheel scale or rotate gesture."""
+        now = time.monotonic()
+        starts_gesture = now - NavigationCommandBase._last_wheel_edit_s > WHEEL_GESTURE_GAP_S
+        NavigationCommandBase._last_wheel_edit_s = now
+        if not starts_gesture:
+            return
+        controller = self._transform_controller
+        if is_rigid_transform(controller.TransformModel):
+            save_rigid_undo(self.history_manager, controller, controller.TransformModel.GetRigidState())
+        else:
+            save_points_undo(self.history_manager, controller.SetPoints, controller.points)
+
     def _keyboard_pan_delta(self, dy_frac: float, dx_frac: float) -> tuple[float, float]:
         """Return a display- or source-space pan step for WASD keyboard navigation."""
         view = self._view_type()
@@ -402,6 +424,7 @@ class NavigationCommandBase(UICommandBase, abc.ABC):
                     view = self._view_type()
                     model = self._transform_controller.TransformModel
 
+                    self._save_wheel_undo()
                     self._transform_controller.begin_interactive_edit(
                         self.space,
                         view_type=self._view_type(),
@@ -459,6 +482,7 @@ class NavigationCommandBase(UICommandBase, abc.ABC):
                         else:
                             world_center = yx_host(point_pair.target).astype(np.float32)
 
+                        self._save_wheel_undo()
                         self._transform_controller.begin_interactive_edit(
                             self.space,
                             view_type=self._view_type(),

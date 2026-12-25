@@ -15,6 +15,9 @@ Pyre shows new sections once after each upgrade (**Help → What's New** shows t
 
 ## 1.8.22 — not yet released
 
+- **Ctrl+Z now undoes scaling and rotating with the scroll wheel.** Shift+scroll and Ctrl+scroll change the whole transform, and until now an accidental one could not be undone. One Ctrl+Z reverts the whole gesture.
+- **Fix: saving a mesh no longer shifts its points.** Each save stretched the source points by up to one pixel, and repeated saves added up. Files saved by older versions keep the shift they already have.
+<!-- 2026-12-24. RC2 148-147 was shrunk to 0.848 by a stray Shift+scroll and saved. Writer fix: nornir_imageregistration factory._MeshTransformToIRToolsString normalized by (right-left) but recorded (right-left)+1. -->
 ## 1.8.21 — 2026-12-24
 
 - **Fix: Space keeps the point selected when you work in the Composite window.** After Space aligns a single selected point, that point is selected again when the alignment finishes, if you haven't picked another point and it is still on screen, so you can press Space again. The on-screen check measured the Composite window in the wrong coordinates, so where the two sections sit far apart in their images the point was treated as off screen and left unselected.
