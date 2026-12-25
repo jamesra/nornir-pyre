@@ -25,6 +25,7 @@ from nornir_imageregistration.transforms.triangulation import (
 )
 from pyre import mesh_hull_affine
 from pyre.gl_engine import DynamicVAO, GLBuffer, GLIndexBuffer, ShaderVAO
+from pyre.mesh_tears import grid_dimensions, regular_grid_cell_simplices
 from pyre.space import Space
 from pyre.perf_debug import timed
 
@@ -367,23 +368,6 @@ def _render_data_with_cached_simplices(point_pairs: NDArray[np.floating],
     return verts3d
 
 
-def _regular_grid_cell_simplices(ny: int, nx: int) -> NDArray[np.intp]:
-    """Two triangles per cell of a row-major (ny, nx) lattice."""
-    if ny < 2 or nx < 2:
-        return np.empty((0, 3), dtype=np.intp)
-    i, j = np.mgrid[0:ny - 1, 0:nx - 1]
-    a = i * nx + j
-    b = a + 1
-    c = a + nx
-    d = c + 1
-    return np.concatenate(
-        (
-            np.stack((a, c, b), axis=-1).reshape(-1, 3),
-            np.stack((b, c, d), axis=-1).reshape(-1, 3),
-        ),
-        axis=0).astype(np.intp)
-
-
 def _closed_interval_axis_samples(
         axis: NDArray[np.floating],
         lo: float,
@@ -427,10 +411,7 @@ def _grid_tile_mesh_point_pairs(
     coordinates. That keeps neighboring crops on a shared warped seam while
     placing every in-tile control point on a mesh vertex.
     """
-    dims = getattr(transform, 'grid_dims', None)
-    if dims is None:
-        dims = transform.grid.grid_dims
-    ny, nx = int(dims[0]), int(dims[1])
+    ny, nx = grid_dimensions(transform)
     source = nornir_imageregistration.EnsureNumpyArray(transform.SourcePoints)
     target = nornir_imageregistration.EnsureNumpyArray(transform.TargetPoints)
     if source.shape[0] != ny * nx or target.shape[0] != ny * nx:
@@ -452,7 +433,7 @@ def _grid_tile_mesh_point_pairs(
     if tgt.shape[0] != src.shape[0] or not np.all(np.isfinite(tgt)):
         return None
     pairs = np.hstack((tgt, src))
-    simplices = _regular_grid_cell_simplices(sub_ny, sub_nx)
+    simplices = regular_grid_cell_simplices(sub_ny, sub_nx)
     if simplices.shape[0] == 0:
         return None
     return pairs, simplices
@@ -532,10 +513,7 @@ def source_to_target_mapper_for_interactive_drag(
     if target_points.size == 0 or source_points.size == 0:
         return None
     if isinstance(transform, IGridTransform):
-        dims = getattr(transform, 'grid_dims', None)
-        if dims is None:
-            dims = transform.grid.grid_dims
-        ny, nx = int(dims[0]), int(dims[1])
+        ny, nx = grid_dimensions(transform)
         if ny * nx != target_points.shape[0]:
             return None
         source_grid = source_points.reshape(ny, nx, 2)

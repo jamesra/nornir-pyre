@@ -75,6 +75,14 @@ GLYPH_TIMER_IDLE_MS = 100
 GLYPH_TIMER_REGISTRATION_MS = 200
 
 
+# Overlay lines on top of the image, chosen by eye.
+TEAR_LINE_RGB = (255, 140, 0)
+HIGHLIGHT_START_RGB = (40, 90, 255)
+HIGHLIGHT_END_RGB = (255, 30, 30)
+OVERLAY_LINE_WIDTH_PX = 2
+HIGHLIGHT_LINE_WIDTH_PX = 5
+
+
 def glyph_timer_interval_ms(*, point_queue_busy: bool, job_busy: bool) -> int:
     """Return the glyph-paint interval; slower while any registration is running."""
     if point_queue_busy or job_busy:
@@ -265,8 +273,9 @@ class ImageTransformViewPanel(imagetransformpanelbase.ImageTransformPanelBase):
 
         self.statusbar.space = self.space
 
-        self._glpanel._overlay_paint_method = self._paint_control_point_id_overlay
-        self._glpanel._overlay_paint_enabled = lambda: self._settings.ui.show_control_point_ids
+        self._glpanel._overlay_paint_method = self._paint_overlay
+        self._glpanel._overlay_paint_enabled = self._has_overlay
+        transform_controller.mesh_display.add_repaint_listener(self._glpanel.update)
 
         self._imageviewmodel_manager.add_change_event_listener(self.on_imageviewmodelmanager_change)
 
@@ -738,6 +747,67 @@ class ImageTransformViewPanel(imagetransformpanelbase.ImageTransformPanelBase):
 
         super(ImageTransformViewPanel, self).lookatfixedpoint(point, scale)  # type: ignore[arg-type]
 
+    @property
+    def _draws_target_points(self) -> bool:
+        """True when this panel draws control points at their target positions."""
+        return self._view_type == ViewType.Composite or self.space == Space.Target
+
+    def _widget_xy(self, points_yx: NDArray[np.floating]) -> NDArray[np.floating] | None:
+        """Qt widget (x, y) of points in the coordinates this panel draws; None when it cannot be mapped."""
+        if self.camera is None:
+            return None
+        lookat = self.camera.lookat
+        if self._view_type == ViewType.Composite:
+            # The Composite camera looks at a source point but draws in target space.
+            try:
+                lookat = display_lookat_for_composite(self.camera, self._transform_controller)
+            except Exception:
+                return None
+        view_size = np.asarray(self.camera.visible_world_size, dtype=np.float64)
+        window_size = np.asarray(self.camera.window_size, dtype=np.float64)
+        points = nornir_imageregistration.EnsureNumpyArray(points_yx, dtype=np.float64)
+        fraction = (points - np.asarray(lookat, dtype=np.float64)) / view_size + 0.5
+        return np.column_stack((fraction[:, 1] * window_size[1], (1.0 - fraction[:, 0]) * window_size[0]))
+
+    def _has_overlay(self) -> bool:
+        display = self._transform_controller.mesh_display
+        return bool(self._settings.ui.show_control_point_ids or display.tears
+                    or (self.show_lines and display.highlighted_line is not None))
+
+    def _paint_overlay(self, painter: PyQt6.QtGui.QPainter) -> None:
+        """Paint what lies on top of the image: tears, the highlighted mesh line, and point ids."""
+        painter.setRenderHint(PyQt6.QtGui.QPainter.RenderHint.Antialiasing)
+        self._paint_tears(painter)
+        self._paint_highlighted_line(painter)
+        self._paint_control_point_id_overlay(painter)
+
+    def _paint_tears(self, painter: PyQt6.QtGui.QPainter) -> None:
+        display = self._transform_controller.mesh_display
+        painter.setPen(PyQt6.QtGui.QPen(PyQt6.QtGui.QColor(*TEAR_LINE_RGB), OVERLAY_LINE_WIDTH_PX))
+        for tear in display.tears:
+            line = display.tear_points(tear, Space.Target if self._draws_target_points else Space.Source)
+            screen = None if line is None else self._widget_xy(line)
+            if screen is not None:
+                painter.drawPolyline(PyQt6.QtGui.QPolygonF([PyQt6.QtCore.QPointF(x, y) for x, y in screen]))
+
+    def _paint_highlighted_line(self, painter: PyQt6.QtGui.QPainter) -> None:
+        """Draw the picked mesh line blue at one control point and red at the other, the same in every window."""
+        ends = self._transform_controller.mesh_display.highlighted_line
+        if ends is None or not self.show_lines:
+            return
+        controller = self._transform_controller
+        points = nornir_imageregistration.EnsureNumpyArray(
+            controller.TargetPoints if self._draws_target_points else controller.SourcePoints)
+        screen = self._widget_xy(points[list(ends)])
+        if screen is None:
+            return
+        start, end = (PyQt6.QtCore.QPointF(x, y) for x, y in screen)
+        gradient = PyQt6.QtGui.QLinearGradient(start, end)
+        gradient.setColorAt(0.0, PyQt6.QtGui.QColor(*HIGHLIGHT_START_RGB))
+        gradient.setColorAt(1.0, PyQt6.QtGui.QColor(*HIGHLIGHT_END_RGB))
+        painter.setPen(PyQt6.QtGui.QPen(PyQt6.QtGui.QBrush(gradient), HIGHLIGHT_LINE_WIDTH_PX))
+        painter.drawLine(start, end)
+
     def _paint_control_point_id_overlay(self, painter: PyQt6.QtGui.QPainter) -> None:
         """Debug aid: draw each control point's session ID next to its glyph.
 
@@ -758,28 +828,9 @@ class ImageTransformViewPanel(imagetransformpanelbase.ImageTransformPanelBase):
         if points.shape[0] == 0:
             return
 
-        # Match the GL shader's tween: Source panel → SourcePoints (cols 2,3),
-        # Target panel → TargetPoints (cols 0,1).
-        # Composite → TargetPoints (cols 0,1), same as composite_control_point_draw_rows.
-        if self._view_type == ViewType.Composite or self.space == Space.Target:
-            column_offset = 0
-        else:
-            column_offset = 2
-
-        window_height = int(self.camera.window_size[0])
-
-        # For the Composite panel the camera lookat is in source space but the glyphs
-        # are placed in target/display space, so we need the composite display lookat
-        # to compute correct screen positions.
-        composite_min_world = None
-        if self._view_type == ViewType.Composite:
-            try:
-                composite_lookat = display_lookat_for_composite(
-                    self.camera, self._transform_controller)
-                composite_min_world = np.asarray(composite_lookat, dtype=np.float64) \
-                    - np.asarray(self.camera.visible_world_size, dtype=np.float64) / 2.0
-            except Exception as _exc:
-                return
+        screen = self._widget_xy(points[:, 0:2] if self._draws_target_points else points[:, 2:4])
+        if screen is None:
+            return
 
         font = PyQt6.QtGui.QFont(painter.font())
         font.setBold(True)
@@ -787,22 +838,11 @@ class ImageTransformViewPanel(imagetransformpanelbase.ImageTransformPanelBase):
         painter.setFont(font)
 
         LEADER = 4
-        cam_visible = self.camera.visible_world_size
-        cam_window = self.camera.window_size
         for row_index in range(points.shape[0]):
             point_id = self._transform_controller.point_id_for_index(row_index)
             if point_id is None:
                 continue
-            y, x = float(points[row_index, column_offset]), float(points[row_index, column_offset + 1])
-
-            if composite_min_world is not None:
-                offset = np.array((y, x)) - composite_min_world
-                screen_yx = (offset / cam_visible) * cam_window
-                screen_y, screen_x = float(screen_yx[0]), float(screen_yx[1])
-            else:
-                screen_y, screen_x = self.camera.screen_coords_for_world(y, x)
-
-            qt_x, qt_y = int(screen_x) + LEADER, int(window_height - screen_y) - LEADER
+            qt_x, qt_y = int(screen[row_index, 0]) + LEADER, int(screen[row_index, 1]) - LEADER
             text = str(point_id)
             painter.setPen(PyQt6.QtGui.QColor(0, 0, 0))
             for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1)):

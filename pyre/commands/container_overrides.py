@@ -9,7 +9,7 @@ from pyre.commands import DefaultTransformCommand
 from pyre.commands.stos import ManipulateRigidTransformCommand, RegisterControlPointCommand, \
     TranslateControlPointCommand, DeleteControlPointCommand, \
     CreateControlPointCommand, CreateRegisterControlPointCommand, RefineRigidTransformCommand, \
-    RegionSelectCommand, RegionSelectShape, GridRegisterAllCommand
+    RegionSelectCommand, RegionSelectShape, DrawTearCommand, GridRegisterAllCommand
 from nornir_imageregistration.transforms.transform_type import TransformType
 from pyre.commands.stos import GridTransformActionMap, TriangulationTransformActionMap
 from pyre.observable import SetOperation
@@ -37,6 +37,7 @@ def _region_select_command_providers() -> dict[ControlPointAction, providers.Pro
         ControlPointAction.LASSO_SELECT: providers.Factory(
             RegionSelectCommand, shape=RegionSelectShape.LASSO
         ).provider,
+        ControlPointAction.DRAW_TEAR: providers.Factory(DrawTearCommand).provider,
     }
 
 

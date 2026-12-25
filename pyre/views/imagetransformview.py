@@ -30,6 +30,7 @@ import pyre.gl_engine.shaders as shaders
 from pyre.space import Space
 from pyre.views.gltiles import RenderCache, RenderDataMap, TileGLObjects
 import pyre.views.gltiles as gltiles
+from pyre.views import cut_tiles
 from pyre.views.interfaces import IImageTransformView
 from pyre.controllers.transformcontroller import TransformController
 from pyre.controllers.transform_display import TileRefreshHint
@@ -415,14 +416,21 @@ class ImageTransformView(IImageTransformView):
         if entry is not None and entry.is_rigid_quad == want_static:
             return entry
         render_data = self.get_or_create_tile_globjects(grid_coords[0], grid_coords[1])
-        entry = gltiles.build_tile_mesh_cpu(
-            self.transform,
-            grid_coords,
-            self._image_viewmodel.TextureSize,  # type: ignore[arg-type]
-            self._image_space,
-            cached_entry=render_data,
-            force_static_quads=want_static,
-            extrapolate=self._rbf_extrapolate_enabled())
+        cut = None if want_static else self._transform_controller.mesh_display.cut_mesh()
+        if cut is not None:
+            entry = cut_tiles.build_cut_tile_mesh_cpu(
+                self.transform, cut, grid_coords,
+                self._image_viewmodel.TextureSize,  # type: ignore[arg-type]
+                extrapolate=self._rbf_extrapolate_enabled())
+        else:
+            entry = gltiles.build_tile_mesh_cpu(
+                self.transform,
+                grid_coords,
+                self._image_viewmodel.TextureSize,  # type: ignore[arg-type]
+                self._image_space,
+                cached_entry=render_data,
+                force_static_quads=want_static,
+                extrapolate=self._rbf_extrapolate_enabled())
         cache.put(vm_id, self._image_space, grid_coords, entry)
         return entry
 
@@ -485,7 +493,7 @@ class ImageTransformView(IImageTransformView):
                     self._image_viewmodel.TextureSize,  # type: ignore[arg-type]
                     self._image_space,
                     get_or_create_tile_globjects=self.get_or_create_tile_globjects,
-                    shared_cpu_entry=None,
+                    shared_cpu_entry=self._get_or_build_cpu_entry(grid_coords),
                     force_static_quads=self._use_static_tile_quads(),
                     extrapolate=self._rbf_extrapolate_enabled())
 
@@ -540,32 +548,27 @@ class ImageTransformView(IImageTransformView):
             if self._repaint_callback is not None:
                 qt_post_to_main(self._repaint_callback)
 
-    def draw_lines(self, draw_in_fixed_space: bool, view_proj: NDArray[np.floating] | None = None):
+    def draw_lines(self, draw_in_fixed_space: bool, view_proj: NDArray[np.floating] | None = None,
+                   view_type: ViewType | None = None):
         """
         :param bool draw_in_fixed_space: True if lines should be drawn in fixed space.  Otherwise draw in warped space
+        :param view_type: Panel the lines are for. Both Composite layers show the mesh at its target points.
         :param view_proj: Model-view-projection matrix for the shader.
         """
         if self.transform is None:
             return
 
-        triangles = []
-        if not draw_in_fixed_space:
-            if not isinstance(self.transform, nornir_imageregistration.transforms.ITriangulatedSourceSpace):
-                return
-
-            # Triangles = self.__Transform.WarpedTriangles
-            verts = mesh_overlay_verts_xy(self.transform.SourcePoints)  # type: ignore[attr-defined]
-            triangles = self.transform.source_space_trianglulation
-        else:
-            if not isinstance(self.transform, nornir_imageregistration.transforms.ITriangulatedTargetSpace):
-                return
-
-            verts = mesh_overlay_verts_xy(self.transform.TargetPoints)  # type: ignore[attr-defined]
-            triangles = self.transform.target_space_trianglulation
-
-        if verts is not None and triangles is not None:
+        if not isinstance(self.transform, nornir_imageregistration.IControlPoints):
+            return
+        in_target_space = draw_in_fixed_space or view_type == ViewType.Composite
+        if view_type is None:
+            view_type = ViewType.Target if draw_in_fixed_space else ViewType.Source
+        simplices = self._transform_controller.mesh_display.line_simplices(view_type)  # type: ignore[union-attr]
+        if simplices is not None:
+            verts = mesh_overlay_verts_xy(
+                self.transform.TargetPoints if in_target_space else self.transform.SourcePoints)
             color = mesh_line_color(colorblind_display_enabled(self._settings))
-            pyre.views.DrawTriangles(verts, triangles, view_proj, color=color)
+            pyre.views.DrawTriangles(verts, simplices, view_proj, color=color)
 
     @classmethod
     def _create_tile_globjects(cls) -> TileGLObjects:
@@ -780,6 +783,7 @@ class ImageTransformView(IImageTransformView):
 
         if show_mesh_lines:
             try:
-                self.draw_lines(draw_in_fixed_space=(space == Space.Target), view_proj=view_proj)
+                self.draw_lines(draw_in_fixed_space=(space == Space.Target), view_proj=view_proj,
+                                view_type=view_type)
             except Exception as e:
                 warnings.warn(f"draw_lines skipped: {e}")

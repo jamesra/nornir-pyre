@@ -52,6 +52,9 @@ Navigation:
 
 Display:
     * L: Show or hide transform mesh lines in this window
+    * Click a mesh line (while mesh lines are shown): Highlight it, blue at one end and red at the other, in every window that shows mesh lines. Click away from the lines to clear it
+    * T, then drag: Draw a line over a tear or damaged area, in any window. Mesh triangles it crosses are no longer drawn, so the image does not smear across the tear. Display only: the transform and the saved file do not change
+    * Shift+T: Remove the tear line under the cursor
     * F: Flip the source (mapped) image (also Transform → Flip Source Image)
 
 Alignment:

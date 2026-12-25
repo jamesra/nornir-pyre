@@ -548,6 +548,11 @@ class NavigationCommandBase(UICommandBase, abc.ABC):
         finally:
             e.accept()
 
+    @property
+    def display_space(self) -> Space:
+        """Space whose control points this panel draws; the Composite panel reports Source but draws in Target."""
+        return Space.Target if self._view_type() == ViewType.Composite else self.space
+
     def _match_views_target_point(self) -> nornir_imageregistration.PointLike:
         """Return the Target-space point the 'M' key centres every view on: this view's centre."""
         return target_space_lookat_for_stos_view(

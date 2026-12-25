@@ -184,6 +184,7 @@ class TestRejectCachedRigidQuadWhenWarpRequired(unittest.TestCase):
         view = ImageTransformView.__new__(ImageTransformView)
         view._transform_controller = MagicMock()
         view._transform_controller.display_strategy.uses_static_tile_quads.return_value = False
+        view._transform_controller.mesh_display.cut_mesh.return_value = None
         view._image_space = Space.Source
         view._warp_into_target_display = True
         view._image_viewmodel = MagicMock()
@@ -217,7 +218,7 @@ class TestRegularGridSimplices(unittest.TestCase):
     """Grid tile meshes use a regular lattice triangulation, not Qhull."""
 
     def test_cell_count_matches_lattice(self) -> None:
-        simplices = gltiles._regular_grid_cell_simplices(5, 4)
+        simplices = gltiles.regular_grid_cell_simplices(5, 4)
         self.assertEqual(simplices.shape, ((5 - 1) * (4 - 1) * 2, 3))
         self.assertEqual(int(simplices.max()), 5 * 4 - 1)
 

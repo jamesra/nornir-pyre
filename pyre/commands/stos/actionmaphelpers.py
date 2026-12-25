@@ -188,6 +188,10 @@ def mesh_get_action(
     if delete_key is not None:
         return delete_key
 
+    if (event.IsKeyboardInput and event.input == InputEvent.Press and event.keycode == Qt.Key.Key_T
+            and event.NoModifierKeys):
+        return ControlPointActionResult(ControlPointAction.DRAW_TEAR, set())
+
     middle_create = middle_click_create_action(event)
     if middle_create is not None:
         return middle_create

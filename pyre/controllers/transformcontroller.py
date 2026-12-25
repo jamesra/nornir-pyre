@@ -40,6 +40,7 @@ from pyre.controllers.control_point_registration_queue import (
 )
 from pyre.observable import ObservedAction, ObservableSet
 from pyre.controllers.tile_mesh_cache import TileMeshCpuCache
+from pyre.mesh_display import MeshDisplayState
 from pyre.controllers.transform_display import (
     TransformDisplayStrategy,
     TransformDrawState,
@@ -502,6 +503,7 @@ class TransformController:
     _interactive_edit_space: Space | None = None
     _display_strategy: TransformDisplayStrategy
     _tile_mesh_cache: TileMeshCpuCache
+    _mesh_display: MeshDisplayState
     _full_refresh_needed: bool = False
     _rbf_prewarm_generation: int = 0
     _rbf_prewarm_ready: bool = True
@@ -570,6 +572,11 @@ class TransformController:
         if self._model_has_installed_rbf(self._TransformModel):
             return True
         return self._rbf_prewarm_ready
+
+    @property
+    def mesh_display(self) -> MeshDisplayState:
+        """Tear lines and the highlighted mesh line; display only."""
+        return self._mesh_display
 
     @property
     def tile_mesh_cache(self) -> TileMeshCpuCache:
@@ -1268,6 +1275,7 @@ class TransformController:
 
         self._display_strategy = display_strategy_for_model(None)
         self._tile_mesh_cache = TileMeshCpuCache()
+        self._mesh_display = MeshDisplayState(self)
         self.Debug = False
         self.ShowWarped = False
         self._change_event_pending = False

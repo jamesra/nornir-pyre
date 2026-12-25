@@ -16,10 +16,10 @@ from OpenGL.arrays import vbo
 from PyQt6.QtOpenGL import QOpenGLFunctions_4_1_Core as QOpenGLFunctions
 import numpy
 from numpy.typing import NDArray
-import scipy.spatial
 
 from pyre.display_palette import MESH_LINE_COLOR_DEFAULT
 from pyre.gl_engine.helpers import raise_on_error
+from pyre.mesh_tears import triangle_edges
 
 
 def _pyglet_legacy_enabled() -> bool:
@@ -45,28 +45,10 @@ if _pyglet_legacy_enabled():
         pyglet = None
 
 
-def LineIndicesFromTri(T: scipy.spatial.Delaunay) -> list[int]:
-    """
-    :param ndarray T: numpy array of triangle indices
-    :rtype: list
-    :returns: 1D list of triangle indices
-    """
-    line_indices = []
-    for tri in T.simplices:
-        line_indices.append(tri[0])
-        line_indices.append(tri[1])
-        line_indices.append(tri[1])
-        line_indices.append(tri[2])
-        line_indices.append(tri[2])
-        line_indices.append(tri[0])
-    return line_indices
-
-
-def DrawTriangles(verts, Triangles: scipy.spatial.Delaunay, view_proj=None,
+def DrawTriangles(verts, simplices: NDArray[numpy.integer], view_proj=None,
                   color: tuple[float, float, float, float] = MESH_LINE_COLOR_DEFAULT):
     """Draw mesh triangulation edges in ``color`` (RGBA, 0-1) using the ColorShader (Core profile)."""
-    line_indices = LineIndicesFromTri(Triangles)
-    if len(line_indices) == 0:
+    if len(simplices) == 0:
         return
 
     if view_proj is None:
@@ -82,7 +64,7 @@ def DrawTriangles(verts, Triangles: scipy.spatial.Delaunay, view_proj=None,
     xyz = numpy.hstack((verts_f32, z_col))
     interleaved = numpy.hstack((xyz, xyz)).astype(numpy.float32)
 
-    indices_u16 = numpy.array(line_indices, dtype=numpy.uint16)
+    indices_u16 = triangle_edges(simplices).ravel().astype(numpy.uint16)
 
     from pyre.gl_engine.shader_vao import ShaderVAO
     vao = ShaderVAO(

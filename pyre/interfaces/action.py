@@ -28,6 +28,7 @@ class ControlPointAction(enum.Flag):
     REFINE_RIGID_ANGLE_SEARCH = 1 << 15  # Whole-section rigid refine searching angles around the current one
     BOX_SELECT = 1 << 16  # Marquee-select control points in a rectangle
     LASSO_SELECT = 1 << 17  # Freehand polygon select control points
+    DRAW_TEAR = 1 << 18  # Draw a line over a tear; mesh triangles it crosses are not displayed
 
 
 class ControlPointActionResult(NamedTuple):

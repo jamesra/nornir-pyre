@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 
 import numpy as np
+from numpy.typing import NDArray
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import QWidget, QMessageBox
 from PyQt6.QtGui import QMouseEvent, QKeyEvent, QCursor
@@ -68,6 +69,10 @@ DEFAULT_CURSOR_SHAPES: dict[ControlPointAction, Qt.CursorShape] = {
 def _build_default_cursor_action_map() -> dict[ControlPointAction, QCursor]:
     # QCursor creation requires a live QGuiApplication, so keep it lazy.
     return {action: QCursor(shape) for action, shape in DEFAULT_CURSOR_SHAPES.items()}
+
+
+# How close (screen px) a click must be to a mesh line, or the cursor to a tear, to act on it. Chosen by eye.
+LINE_PICK_TOLERANCE_PX = 8
 
 
 class DefaultTransformCommand(NavigationCommandBase):
@@ -259,7 +264,26 @@ class DefaultTransformCommand(NavigationCommandBase):
                 positions[space] = self._mouse_position_history[space]
         return PointPair(source=positions[Space.Source], target=positions[Space.Target])
 
+    def _on_empty_click(self, point: NDArray[np.floating]) -> None:
+        """Highlight the mesh line under a plain click when this panel shows mesh lines."""
+        panel = self._stos_image_panel()
+        if panel is None or not panel.show_lines or is_rigid_transform(self._transform_controller.TransformModel):
+            return
+        controller = self._transform_controller
+        positions = nornir_imageregistration.EnsureNumpyArray(
+            controller.TargetPoints if self.display_space == Space.Target else controller.SourcePoints,
+            dtype=np.float64)
+        controller.mesh_display.pick_line(yx_host(point), positions, self._view_type(),
+                                          LINE_PICK_TOLERANCE_PX / self.camera.scale)
+
+    def _erase_tear_under_cursor(self) -> None:
+        point = self._last_mouse_point_pair()[self.display_space]
+        self._transform_controller.mesh_display.erase_tear(
+            yx_host(point), self.display_space, LINE_PICK_TOLERANCE_PX / self.camera.scale)
+
     def on_key_down(self, event):
+        if event.key() == Qt.Key.Key_T and event.modifiers() == Qt.KeyboardModifier.ShiftModifier:
+            self._erase_tear_under_cursor()
         if event.key() == Qt.Key.Key_Space and not event.isAutoRepeat():
             # A physical press starts a hold; its auto-repeats register each point once.
             self._transform_controller.space_hold.begin()
@@ -609,6 +633,8 @@ class DefaultTransformCommand(NavigationCommandBase):
         self._right_pan_active = False
         pending_shift_glyph = self._pending_shift_glyph_click
         pending_selected_glyph = self._pending_selected_glyph_click
+        plain_empty_click = (self._pending_empty_left_click
+                             and event.modifiers() == Qt.KeyboardModifier.NoModifier)
         self._pending_empty_left_click = False
         self._pending_shift_glyph_click = False
         self._pending_selected_glyph_click = False
@@ -618,7 +644,8 @@ class DefaultTransformCommand(NavigationCommandBase):
         point_pair = self.get_world_positions(event)
         point = self._get_space_point(point_pair)
 
-        #        last_selection = self._get_last_event(InputSource.Mouse, InputEvent.Press)
+        if plain_empty_click:
+            self._on_empty_click(point)
 
         if pending_shift_glyph or pending_selected_glyph:
             # Release no longer reports the left button; restore it so the deferred
