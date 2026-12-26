@@ -49,6 +49,11 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
+[InstallDelete]
+; An upgrade replaces the whole bundle. Files a newer bundle no longer has would stay otherwise: the old
+; pyre-<version>.dist-info folders made an upgraded Pyre report the oldest version. Settings live in %APPDATA%.
+Type: filesandordirs; Name: "{app}\_internal"
+
 [Files]
 Source: "dist\pyre\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 

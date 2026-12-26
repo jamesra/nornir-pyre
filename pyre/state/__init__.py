@@ -15,6 +15,7 @@ from .imageloader import ImageLoader
 from .managers import *
 from .mosaic import MosaicState
 from .stos import StosState, StosWindowConfig
+from pyre.image_contrast import contrast_for_loaded_pair
 from pyre.interfaces.viewtype import ViewType
 from ..container import IContainer
 import pyre.interfaces.managers
@@ -225,6 +226,7 @@ def InitializeStateFromSettings(stos_transform_controller: TransformController,
                                                       mask_fullpath=load_result.source.mask_fullpath)
         settings.stos.target_image = ImageAndMaskPath(image_fullpath=load_result.target.image_fullpath,
                                                       mask_fullpath=load_result.target.mask_fullpath)
+        contrast_for_loaded_pair(load_result, settings)
         stos_config = get_current_stos_config()
         if stos_config is not None:
             wire_stos_state_after_load(

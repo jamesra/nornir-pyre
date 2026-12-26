@@ -20,6 +20,7 @@ from numpy.typing import NDArray
 from PIL import Image
 
 from pyre.container import IContainer
+from pyre.interfaces.named_tuples import LoadStosResult
 from pyre.settings.app import (
     AppSettings,
     ImageDisplayContrast,
@@ -367,6 +368,19 @@ def contrast_for_loaded_image(
             del contrasts[contrast_key(path)]
             settings.ui.image_contrasts = contrasts
     return contrast
+
+
+def contrast_for_loaded_pair(load_result: LoadStosResult, settings: AppSettings) -> None:
+    """Give both images of a loaded .stos their own contrast (:func:`contrast_for_loaded_image`).
+
+    Every path that opens a .stos calls this: File > Open, and the startup path that a command line, a pyre:// link
+    or the previous session uses. Without it a noise-crushed (Quantized) image, whose codes sit in the low part of the
+    8-bit range, is drawn nearly black.
+    """
+    for space, image_result in ((Space.Source, load_result.source), (Space.Target, load_result.target)):
+        if image_result is None:
+            continue
+        contrast_for_loaded_image(space, image_result.image_fullpath, image_result.permutations.Image, settings)
 
 
 def reset_contrast_for_space(space: Space, settings: AppSettings) -> ImageDisplayContrast:

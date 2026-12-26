@@ -15,6 +15,10 @@ Pyre shows new sections once after each upgrade (**Help → What's New** shows t
 
 ## 1.8.27 — not yet released
 
+- **Fix: images are visible when Pyre opens a .stos from a link.** With **Open in Pyre** on the review site, or a .stos opened from the command line, noise-crushed (Quantized) images were drawn almost black on a computer that had not opened them before. They now start at Auto contrast, as with File > Open.
+- **Fix: Pyre shows its own version after an update.** The title bar and What's New could show an older version, because an update left files of the previous one behind.
+<!-- 2026-12-25. q002374 (RC1 120-121). InitializeStateFromSettings never called contrast_for_loaded_image. Installer: [InstallDelete] of _internal; stale pyre-*.dist-info folders were read first. -->
+
 ## 1.8.26 — 2026-12-24
 
 - **Fix: control points near a tear keep their triangles.** A point on a narrow piece of tissue, for example between two branches of a tear, could be left with no triangles, so the image around it was not drawn. Every triangle that can be drawn without crossing a tear now is.

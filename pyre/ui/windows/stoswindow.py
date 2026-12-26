@@ -30,6 +30,7 @@ from pyre.common import (
 )
 from pyre.image_contrast import (
     contrast_for_loaded_image,
+    contrast_for_loaded_pair,
     contrast_for_space,
 )
 from pyre.qt_eventmanager import qt_post_to_main
@@ -1535,7 +1536,7 @@ class StosWindow(PyreWindowBase):
                                                       mask_fullpath=load_result.source.mask_fullpath)
         settings.stos.target_image = ImageAndMaskPath(image_fullpath=load_result.target.image_fullpath,
                                                       mask_fullpath=load_result.target.mask_fullpath)
-        StosWindow.auto_contrast_crushed_images(load_result, settings)
+        contrast_for_loaded_pair(load_result, settings)
         stos_config = pyre.state.get_current_stos_config()
         if stos_config is not None:
             from pyre.stos_registration import (
@@ -1564,20 +1565,6 @@ class StosWindow(PyreWindowBase):
         StosWindow.update_window_titles(settings, window_manager)
         reset_stos_window_cameras(window_manager)
         return load_result
-
-    @staticmethod
-    def auto_contrast_crushed_images(load_result: LoadStosResult, settings: AppSettings) -> None:
-        """Give each loaded image its own saved contrast, or a starting one when it has none.
-
-        A starting contrast is Auto, gamma included, for a noise-crushed (Quantized) image, whose
-        codes sit in the low part of the 8-bit range and look nearly black at the identity, and the
-        identity for any other image. The contrast of the previous pair is never carried over.
-        """
-        for space, image_result in ((Space.Source, load_result.source), (Space.Target, load_result.target)):
-            if image_result is None:
-                continue
-            contrast_for_loaded_image(space, image_result.image_fullpath, image_result.permutations.Image,
-                                      settings)
 
     @staticmethod
     @inject

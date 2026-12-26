@@ -63,6 +63,7 @@ import pyre.resources
 from pyre.interfaces.viewtype import ViewType
 from . import resource_paths
 
+from pyre.common import reset_stos_window_cameras
 from pyre.container import IContainer
 from pyre.stos_container import StosContainer
 import pyre.commands.stos
@@ -564,6 +565,8 @@ def main_qt(window_manager: IWindowManager = Provide[IContainer.window_manager],
                 else:
                     for view_type in (ViewType.Source, ViewType.Target, ViewType.Composite):
                         window_manager[view_type].setPosition()
+                # The images were framed for the windows' initial size; frame them again once Qt has laid these out.
+                QTimer.singleShot(0, lambda: reset_stos_window_cameras(window_manager))
         # Force repaint so control-point draw-time sync runs with loaded transform
         for view_type in (ViewType.Source, ViewType.Target, ViewType.Composite):
             if view_type in window_manager:

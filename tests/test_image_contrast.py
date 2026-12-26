@@ -16,6 +16,7 @@ from pyre.image_contrast import (
     apply_contrast_array,
     auto_contrast,
     auto_gamma,
+    contrast_for_loaded_pair,
     contrast_for_space,
     contrast_key,
     contrasted_permutation_helper,
@@ -195,14 +196,13 @@ class TestCrushedImageAutoContrast(unittest.TestCase):
 
     def _load(self, settings: AppSettings, source: str, target: str) -> None:
         from pyre.settings.app import ImageAndMaskPath
-        from pyre.ui.windows.stoswindow import StosWindow
 
         settings.stos.source_image = ImageAndMaskPath(image_fullpath=source, mask_fullpath=None)
         settings.stos.target_image = ImageAndMaskPath(image_fullpath=target, mask_fullpath=None)
         load_result = MagicMock()
         load_result.source = self._result(source)
         load_result.target = self._result(target)
-        StosWindow.auto_contrast_crushed_images(load_result, settings)
+        contrast_for_loaded_pair(load_result, settings)
 
     def test_load_gives_crushed_images_auto_and_others_the_identity(self) -> None:
         """A new image never shows the previous pair's contrast (RC3 1025 showed 0325's, 2026-11-20)."""
@@ -213,6 +213,27 @@ class TestCrushedImageAutoContrast(unittest.TestCase):
 
         self.assertEqual(settings.ui.source_contrast, auto_contrast(self.codes))
         self.assertFalse(is_identity_contrast(settings.ui.source_contrast))
+        self.assertTrue(is_identity_contrast(settings.ui.target_contrast))
+
+    def test_a_stos_opened_at_startup_gets_the_same_contrast(self) -> None:
+        """A pyre:// link, a command line and the previous session load here; q002374's images were nearly black."""
+        import pyre.state
+        from unittest import mock
+
+        settings = AppSettings()
+        settings.stos.stos_filename = os.path.join(self._dir, 'pair.stos')
+        loader = MagicMock()
+        for result, path in ((loader.load_stos.return_value.source, self.crushed_path),
+                             (loader.load_stos.return_value.target, self.plain_path)):
+            result.image_fullpath = path
+            result.mask_fullpath = None
+            result.permutations.Image = self.codes
+        with mock.patch.object(pyre.state, 'resolve_stos_restore_path', return_value=settings.stos.stos_filename), \
+                mock.patch.object(pyre.state, 'apply_stos_transform_to_controller'), \
+                mock.patch.object(pyre.state, 'get_current_stos_config', return_value=None):
+            pyre.state.InitializeStateFromSettings(MagicMock(), image_loader=loader, settings=settings)
+
+        self.assertEqual(settings.ui.source_contrast, auto_contrast(self.codes))
         self.assertTrue(is_identity_contrast(settings.ui.target_contrast))
 
     def test_each_image_keeps_its_own_contrast_across_pairs(self) -> None:
