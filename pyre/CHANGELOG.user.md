@@ -13,7 +13,9 @@ Notes for whoever updates this file. Comments like this one are not shown in Pyr
 Curated notes for **end users** of the Windows installer (not a full developer git log).
 Pyre shows new sections once after each upgrade (**Help → What's New** shows them anytime).
 
-## 1.8.28 — not yet released
+## 1.8.29 — not yet released
+
+## 1.8.28 — 2026-12-25
 
 - **Restore Orientation leaves a closed STOS browser closed.** **View → Restore Orientation** used to open the STOS folder browser and make room for it every time. Now the browser gets a place only when it is already open; when it is closed or minimized, the image windows use the whole screen. Open it with **File → Open STOS Folder Browser**.
 
