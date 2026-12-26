@@ -387,6 +387,7 @@ class TestSingleMonitorCompositeLayout(unittest.TestCase):
 
         browser = MagicMock()
         browser.isVisible.return_value = True
+        browser.isMinimized.return_value = False
         browser.width.return_value = 350
         browser.minimum_layout_width.return_value = 200
 
@@ -408,6 +409,59 @@ class TestSingleMonitorCompositeLayout(unittest.TestCase):
         self.assertEqual(browser_args[1:], (0, 0, 350, 1080))
         self.assertIs(composite_args[0], composite)
         self.assertEqual(composite_args[1:], (350, 0, 1570, 1080))
+
+
+class TestRestoreOrientationLeavesBrowserAlone(unittest.TestCase):
+    """View > Restore Orientation never opens the browser and gives its strip away when it is not open."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls._app = QApplication.instance() or QApplication(sys.argv)
+
+    def _composite_frame(self, browser: MagicMock | None, handler: str) -> tuple[int, ...]:
+        """Run the menu *handler* and return the frame it gives the composite window."""
+        from pyre.interfaces.viewtype import ViewType
+        from pyre.ui.windows.stoswindow import StosWindow
+
+        windows = {view: MagicMock(spec=QMainWindow)
+                   for view in (ViewType.Source, ViewType.Target, ViewType.Composite)}
+        window = MagicMock()
+        window._window_manager.__contains__ = lambda _self, key: key in windows
+        window._window_manager.__getitem__ = lambda _self, key: windows[key]
+        with patch.object(StosWindow, "_folder_browser", browser), \
+                patch.object(StosWindow, "_ensure_folder_browser") as ensure, \
+                patch.object(StosWindow, "sync_window_visibility_menus"), \
+                patch.object(StosWindow, "_work_area_for_display", return_value=(0, 0, 1920, 1080)), \
+                patch("pyre.ui.windows.stoswindow.apply_frame_geometry_to_widget") as apply:
+            getattr(StosWindow, handler)(window)
+        ensure.assert_not_called()
+        if browser is not None:
+            browser.show.assert_not_called()
+        return {call.args[0]: call.args[1:] for call in apply.call_args_list}[windows[ViewType.Composite]]
+
+    def test_browser_not_open_gets_no_room(self) -> None:
+        hidden = MagicMock()
+        hidden.isVisible.return_value = False
+        minimized = MagicMock()
+        minimized.isVisible.return_value = True
+        minimized.isMinimized.return_value = True
+        for name, browser in (("never opened", None), ("closed", hidden), ("minimized", minimized)):
+            with self.subTest(browser=name):
+                self.assertEqual(
+                    self._composite_frame(browser, "onRestoreOrientationCompositeOnly"), (0, 0, 1920, 1080))
+                self.assertEqual(
+                    self._composite_frame(browser, "onRestoreOrientationAllWindows"), (0, 540, 1920, 540))
+
+    def test_open_browser_keeps_its_strip(self) -> None:
+        browser = MagicMock()
+        browser.isVisible.return_value = True
+        browser.isMinimized.return_value = False
+        browser.width.return_value = 350
+        browser.minimum_layout_width.return_value = 200
+        self.assertEqual(
+            self._composite_frame(browser, "onRestoreOrientationCompositeOnly"), (350, 0, 1570, 1080))
+        self.assertEqual(
+            self._composite_frame(browser, "onRestoreOrientationAllWindows"), (350, 540, 1570, 540))
 
 
 class TestSingleMonitorAllWindowsLayout(unittest.TestCase):
@@ -438,6 +492,7 @@ class TestSingleMonitorAllWindowsLayout(unittest.TestCase):
 
         browser = MagicMock()
         browser.isVisible.return_value = True
+        browser.isMinimized.return_value = False
         browser.width.return_value = 320
         browser.minimum_layout_width.return_value = 200
 
@@ -524,6 +579,7 @@ class TestSingleMonitorAllWindowsLayout(unittest.TestCase):
 
         browser = MagicMock()
         browser.isVisible.return_value = True
+        browser.isMinimized.return_value = False
         browser.width.return_value = 320
         browser.minimum_layout_width.return_value = 200
 

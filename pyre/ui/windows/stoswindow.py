@@ -602,8 +602,7 @@ class StosWindow(PyreWindowBase):
                 self._window_manager, display_index)
             return
         super()._set_layout_position(position, desired_displays)
-        if StosWindow._folder_browser is not None and StosWindow._folder_browser.isVisible():
-            self._layout_browser_left_of_composite()
+        self._layout_browser_left_of_composite()
 
     def _position_folder_browser_beside_composite(self) -> None:
         """Compatibility alias for docking the browser beside the composite window."""
@@ -645,15 +644,21 @@ class StosWindow(PyreWindowBase):
             cls,
             window_manager: IWindowManager | None = None,
             work_area: tuple[int, int, int, int] | None = None) -> int:
-        """Place the visible folder browser in the left strip; return reserved width (0 if none)."""
+        """Place the open folder browser in the left strip; return the reserved width.
+
+        Returns 0 when the browser is closed or minimized, so layouts give its strip to the
+        other windows. No layout opens the browser.
+        """
         del window_manager
         browser = cls._folder_browser
-        if browser is None or not browser.isVisible():
+        # Qt reports a minimized window as visible.
+        if browser is None or not browser.isVisible() or browser.isMinimized():
             return 0
         work_x, work_y, work_w, work_h = (
             work_area if work_area is not None else cls._primary_work_area())
         browser_w = min(cls._browser_layout_width(), max(work_w // 2, 1))
         apply_frame_geometry_to_widget(browser, work_x, work_y, browser_w, work_h)
+        browser.raise_()
         return browser_w
 
     @classmethod
@@ -662,9 +667,7 @@ class StosWindow(PyreWindowBase):
         if ViewType.Composite not in window_manager:
             return
         work_x, work_y, work_w, work_h = cls._primary_work_area()
-        browser_w = 0
-        if cls._folder_browser is not None and cls._folder_browser.isVisible():
-            browser_w = cls._layout_browser_in_work_area(window_manager)
+        browser_w = cls._layout_browser_in_work_area(window_manager)
 
         if ViewType.Source in window_manager:
             window_manager[ViewType.Source].hide()
@@ -691,10 +694,8 @@ class StosWindow(PyreWindowBase):
             if view_type not in window_manager:
                 return
         work_x, work_y, work_w, work_h = cls._work_area_for_display(display_index)
-        browser_w = 0
-        if cls._folder_browser is not None and cls._folder_browser.isVisible():
-            browser_w = cls._layout_browser_in_work_area(
-                window_manager, work_area=(work_x, work_y, work_w, work_h))
+        browser_w = cls._layout_browser_in_work_area(
+            window_manager, work_area=(work_x, work_y, work_w, work_h))
 
         rest_x = work_x + browser_w
         rest_w = max(work_w - browser_w, 1)
@@ -714,17 +715,11 @@ class StosWindow(PyreWindowBase):
         cls.sync_window_visibility_menus(window_manager)
 
     def onRestoreOrientationCompositeOnly(self) -> None:
-        """Restore a composite-only layout with room for the STOS file browser."""
-        browser = StosWindow._ensure_folder_browser()
-        browser.show()
-        browser.raise_()
+        """Restore a composite-only layout, with room for the STOS file browser when it is open."""
         StosWindow.apply_single_monitor_composite_layout(self._window_manager)
 
     def onRestoreOrientationAllWindows(self) -> None:
-        """Restore Source/Target/Composite tiling with room for the STOS file browser."""
-        browser = StosWindow._ensure_folder_browser()
-        browser.show()
-        browser.raise_()
+        """Restore Source/Target/Composite tiling, with room for the STOS file browser when it is open."""
         StosWindow.apply_single_monitor_all_windows_layout(self._window_manager)
 
     def onRestoreOrientation(self) -> None:

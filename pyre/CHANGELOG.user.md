@@ -15,6 +15,8 @@ Pyre shows new sections once after each upgrade (**Help → What's New** shows t
 
 ## 1.8.28 — not yet released
 
+- **Restore Orientation leaves a closed STOS browser closed.** **View → Restore Orientation** used to open the STOS folder browser and make room for it every time. Now the browser gets a place only when it is already open; when it is closed or minimized, the image windows use the whole screen. Open it with **File → Open STOS Folder Browser**.
+
 ## 1.8.27 — 2026-12-25
 
 - **Fix: images are visible when Pyre opens a .stos from a link.** With **Open in Pyre** on the review site, or a .stos opened from the command line, noise-crushed (Quantized) images were drawn almost black on a computer that had not opened them before. They now start at Auto contrast, as with File > Open.
