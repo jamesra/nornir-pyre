@@ -15,6 +15,7 @@ from PyQt6.QtWidgets import QApplication, QMessageBox, QProgressDialog, QWidget
 
 from pyre.common import save_stos_object
 from pyre.review_session import (
+    SUBMIT_FILE_NAME,
     ReviewError,
     ReviewRequest,
     ReviewSession,
@@ -24,7 +25,6 @@ from pyre.review_session import (
     submit,
 )
 
-SUBMIT_FILE_NAME = "submitted.stos"
 _log = logging.getLogger(__name__)
 
 
@@ -56,7 +56,8 @@ def open_review(request: ReviewRequest, parent: QWidget | None) -> str | None:
     QApplication.restoreOverrideCursor()
     dialog.close()
     set_active_session(session)
-    _log.info("Review mode: %s -> %s (submit to %s)", request.stos_url, session.local_stos, request.submit_url)
+    _log.info("Review mode: %s -> %s (submit to %s)", request.stos_url, session.local_stos,
+              request.submit_url_shown)
     return session.local_stos
 
 
@@ -73,7 +74,7 @@ def submit_to_review(window: Any) -> None:
     box.setIcon(QMessageBox.Icon.Question)
     box.setWindowTitle("Submit to Review")
     box.setText(f"Send the registration on screen to {host} as the answer to this review?")
-    box.setInformativeText(f"{session.request.submit_url}\n\nA later submit replaces this answer.")
+    box.setInformativeText(f"{session.request.submit_url_shown}\n\nA later submit replaces this answer.")
     send = box.addButton("Submit", QMessageBox.ButtonRole.AcceptRole)
     box.addButton(QMessageBox.StandardButton.Cancel)
     box.exec()
@@ -91,5 +92,5 @@ def submit_to_review(window: Any) -> None:
         QMessageBox.warning(window, "Submit to Review failed", str(e))
         return
     QApplication.restoreOverrideCursor()
-    _log.info("Submitted to review %s: %s", session.request.submit_url, reply[:200])
+    _log.info("Submitted to review %s: %s", session.request.submit_url_shown, reply[:200])
     QMessageBox.information(window, "Submit to Review", f"Submitted to {host}. The review site has the answer.")

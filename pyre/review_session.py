@@ -15,6 +15,10 @@ James 2026-12-10), from the client-credentials flow (as review-kit's ``client/re
 client id and secret are in ``review-client.json`` next to Pyre's settings.json (:func:`review_client_path`), else in
 review_client.py's ``REVIEW_KIT_CLIENT_ID`` / ``REVIEW_KIT_CLIENT_SECRET``. Without either, requests go without a
 token, as before. The secret and the token are never logged or shown.
+
+A signed-in person's link carries its own sign-in for this one question in the submit URL's query string (James,
+2026-12-27). The URL is POSTed exactly as given; logs, dialogs and review.json get it without the query
+(:attr:`ReviewRequest.submit_url_shown`).
 """
 
 from __future__ import annotations
@@ -40,6 +44,7 @@ URL_RE = re.compile(r"^https?://", re.IGNORECASE)
 _ABSOLUTE_PATH = re.compile(r"^([A-Za-z]:|[\\/]{2})")
 ROLES = {0: "control image", 1: "mapped image", 8: "control mask", 9: "mapped mask"}
 SESSION_FILE = "review.json"
+SUBMIT_FILE_NAME = "submitted.stos"  # the registration last sent, or tried, in the review folder
 # Download caps and the request timeout protect Pyre from a bad link. PROVISIONAL: set with review
 # mode (ef02f18) without a recorded source; the largest .stos and image the review site serves would settle them.
 _MAX_STOS_BYTES = 16 * 1024 * 1024
@@ -80,6 +85,11 @@ class ReviewRequest:
     """The two URLs of a ``pyre://review`` link."""
     stos_url: str
     submit_url: str
+
+    @property
+    def submit_url_shown(self) -> str:
+        """The submit URL without its query string, which can hold a sign-in: for logs, dialogs and files."""
+        return urlsplit(self.submit_url)._replace(query="", fragment="").geturl()
 
 
 @dataclass(frozen=True)
@@ -289,6 +299,18 @@ def _sign_in_hint(url: str, code: int) -> str:
     return f"\n\nThe review site needs Pyre to sign in: put Pyre's client id and secret in\n{review_client_path()}"
 
 
+def _submit_hint(session: ReviewSession, code: int) -> str:
+    """What to do when the site turned a submit away for want of sign-in."""
+    url = session.request.submit_url
+    if code != 401 or not urlsplit(url).query:
+        return _sign_in_hint(url, code)
+    # The link's own sign-in expires. Opening the question again rewrites the local .stos, not the submitted copy.
+    return ("\n\nThe link's sign-in has probably expired. Your registration is kept in\n"
+            f"{os.path.join(session.folder, SUBMIT_FILE_NAME)}\n"
+            "Sign in to the review site, reload the question and click Open in Pyre again. Then open that file with "
+            "File > Open and submit it.")
+
+
 def _open(url: str) -> object:
     """GET *url*; download failures become ReviewError."""
     try:
@@ -363,7 +385,7 @@ def download_review(request: ReviewRequest, progress: Progress | None = None,
     with open(local_stos, "w", encoding="utf-8") as f:
         f.write("\n".join(lines) + "\n")
     with open(os.path.join(folder, SESSION_FILE), "w", encoding="utf-8") as f:
-        json.dump({"stos_url": request.stos_url, "submit_url": request.submit_url,
+        json.dump({"stos_url": request.stos_url, "submit_url": request.submit_url_shown,
                    "local_stos": local_stos, "url_by_local_name": url_by_local_name}, f, indent=1)
     return ReviewSession(request, folder, local_stos, url_by_local_name)
 
@@ -402,6 +424,6 @@ def submit(stos_text: str, session: ReviewSession) -> str:
         except ValueError:
             pass
         raise ReviewError(f"The review site refused the .stos (HTTP {e.code}):\n{detail}"
-                          f"{_sign_in_hint(session.request.submit_url, e.code)}") from e
+                          f"{_submit_hint(session, e.code)}") from e
     except (OSError, ValueError) as e:
-        raise ReviewError(f"Could not reach the review site ({e}):\n{session.request.submit_url}") from e
+        raise ReviewError(f"Could not reach the review site ({e}):\n{session.request.submit_url_shown}") from e

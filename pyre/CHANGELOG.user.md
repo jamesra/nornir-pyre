@@ -15,6 +15,8 @@ Pyre shows new sections once after each upgrade (**Help → What's New** shows t
 
 ## 1.8.29 — not yet released
 
+- **Submit to Review works on any computer.** When you are signed in to the review site, its **Open in Pyre** link carries a sign-in for that one question, so Pyre needs no sign-in file. Pyre keeps that sign-in out of its log and messages. If the link has expired, Pyre says where your registration is kept and how to submit it with a new link.
+
 ## 1.8.28 — 2026-12-25
 
 - **Restore Orientation leaves a closed STOS browser closed.** **View → Restore Orientation** used to open the STOS folder browser and make room for it every time. Now the browser gets a place only when it is already open; when it is closed or minimized, the image windows use the whole screen. Open it with **File → Open STOS Folder Browser**.

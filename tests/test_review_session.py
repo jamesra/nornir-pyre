@@ -27,6 +27,7 @@ from pyre.review_session import (
 
 FILES = {"/a/s2.png": b"png-two", "/b/s1.png": b"png-one", "/a/mask.png": b"mask-two", "/b/mask.png": b"mask-one"}
 RECEIVED: list[bytes] = []
+POST_PATHS: list[str] = []  # request target of each POST, query string included
 AUTH_SEEN: list[tuple[str, str | None]] = []  # (path, Authorization header) of each GET the test site served
 SECRET = "test-secret-not-real-7f3a"
 
@@ -68,9 +69,10 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_POST(self) -> None:
+        POST_PATHS.append(self.path)
         RECEIVED.append(self.rfile.read(int(self.headers["Content-Length"])))
-        code = 400 if self.path == "/refuse" else 200
-        body = b'{"error": "nope"}' if code == 400 else b'{"status": "answered"}'
+        code = {"/refuse": 400, "/expired": 401}.get(self.path.partition("?")[0], 200)
+        body = b'{"error": "nope"}' if code != 200 else b'{"status": "answered"}'
         self.send_response(code)
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
@@ -183,7 +185,7 @@ def test_every_request_sends_pyre_user_agent(tmp_path, monkeypatch):
 
 
 @pytest.mark.graphical
-def test_qt_open_and_submit(site, tmp_path, monkeypatch):
+def test_qt_open_and_submit(site, tmp_path, monkeypatch, caplog):
     """open_review downloads with its progress dialog; Submit to Review confirms, saves and posts."""
     from nornir_imageregistration.files.stosfile import StosFile
     from PyQt6.QtWidgets import QApplication, QMessageBox, QWidget
@@ -195,7 +197,8 @@ def test_qt_open_and_submit(site, tmp_path, monkeypatch):
     shown: list[str] = []
     monkeypatch.setattr(QMessageBox, "warning", lambda *a: shown.append("warning: " + str(a[2])))
     monkeypatch.setattr(QMessageBox, "information", lambda *a: shown.append("info: " + str(a[2])))
-    monkeypatch.setattr(QMessageBox, "exec", lambda self: 0)
+    asked: list[str] = []
+    monkeypatch.setattr(QMessageBox, "exec", lambda self: asked.append(self.informativeText()) or 0)
     monkeypatch.setattr(QMessageBox, "clickedButton", lambda self: self.buttons()[0])  # "Submit"
 
     review_session.set_active_session(None)
@@ -215,6 +218,26 @@ def test_qt_open_and_submit(site, tmp_path, monkeypatch):
     assert shown.pop().startswith("info: Submitted to 127.0.0.1")
     urls = [site + p for p in ("/a/s2.png", "/b/s1.png", "/a/mask.png", "/b/mask.png")]
     assert RECEIVED == [stos_lines(urls).encode()]
+
+    # A link with its own sign-in: posted exactly as the page wrote it, and the sign-in is not shown, logged or kept.
+    caplog.set_level(logging.DEBUG)
+    token = "eyJx.a-b_c+/=="
+    for path in ("/api/questions/q000001/stos", "/expired"):
+        target = f"{path}?t={quote(token, safe='')}"
+        link = f"pyre://review?stos={quote(site + '/q.stos', safe='')}&submit={quote(site + target, safe='')}"
+        local = review_mode.open_review(parse_review_url(link), None)
+        review_mode.submit_to_review(_Window())
+        assert POST_PATHS[-1] == target
+    folder = review_session.active_session().folder
+    assert shown[0].startswith("info: Submitted") and shown[1].startswith("warning: ")
+    assert os.path.join(folder, "submitted.stos") in shown[1]
+    assert os.path.isfile(os.path.join(folder, "submitted.stos"))
+    assert review_session.review_client_path() not in shown[1]
+    with open(os.path.join(folder, "review.json"), encoding="utf-8") as f:
+        kept = f.read()
+    assert "/expired" in kept
+    for text in (*shown, *asked, caplog.text, kept):
+        assert "eyJx" not in text
     review_session.set_active_session(None)
 
 
