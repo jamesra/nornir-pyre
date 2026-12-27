@@ -13,7 +13,9 @@ Notes for whoever updates this file. Comments like this one are not shown in Pyr
 Curated notes for **end users** of the Windows installer (not a full developer git log).
 Pyre shows new sections once after each upgrade (**Help → What's New** shows them anytime).
 
-## 1.8.29 — not yet released
+## 1.8.30 — not yet released
+
+## 1.8.29 — 2026-12-27
 
 - **Submit to Review works on any computer.** When you are signed in to the review site, its **Open in Pyre** link carries a sign-in for that one question, so Pyre needs no sign-in file. Pyre keeps that sign-in out of its log and messages. If the link has expired, Pyre says where your registration is kept and how to submit it with a new link.
 
