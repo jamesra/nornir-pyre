@@ -106,6 +106,20 @@ class TestCompositeLookatSurvivesNanInverse(unittest.TestCase):
         self.assertTrue(np.all(np.isfinite(display)))
         np.testing.assert_allclose(display, self.camera.lookat)
 
+    def test_pan_past_the_mapped_area_keeps_moving_the_view(self) -> None:
+        """Forward map NaN outside the points (grid before its RBF is ready): each pan step still moves the view."""
+        display_before = display_lookat_for_composite(self.camera, self.controller).copy()
+        delta = np.array([0.0, 40.0])
+        with patch.object(
+                self.controller, 'Transform',
+                return_value=np.array([[np.nan, np.nan]], dtype=np.float64)):
+            displays = []
+            for _ in range(5):
+                apply_composite_display_pan_delta(self.camera, self.controller, delta)
+                displays.append(display_lookat_for_composite(self.camera, self.controller).copy())
+        steps = np.diff(np.vstack([display_before] + displays), axis=0)
+        np.testing.assert_allclose(steps, np.tile(delta, (5, 1)), atol=1e-6)
+
     def test_camera_lookat_from_target_falls_back_to_target_on_nan(self) -> None:
         target = np.array([40.0, 50.0], dtype=np.float64)
         with patch.object(

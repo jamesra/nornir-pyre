@@ -329,11 +329,18 @@ def display_lookat_for_composite(
         return _fallback_display_lookat(camera, transform_controller, lookat)
     result = _acceptable_display(_finite_yx(_ui_transform_point(transform_controller, True, lookat)))
     if result is None:
-        # Folded / runaway meshes can map lookat to NaN or astronomical values.
-        if cached is not None:
-            finite_cached = _acceptable_display(_finite_yx(cached))
-            if finite_cached is not None:
-                return finite_cached
+        # Folded / runaway meshes, and grids outside their points before the RBF fallback is
+        # ready, map lookat to NaN or astronomical values. Move the last good display position
+        # by the camera's own movement since then, so a pan keeps moving the view.
+        cached_src = transform_controller._cached_composite_lookat_src
+        if cached is not None and cached_src is not None:
+            shifted = _acceptable_display(
+                _finite_yx(np.asarray(cached, dtype=np.float64).ravel()[:2]
+                           + (lookat - np.asarray(cached_src, dtype=np.float64))))
+            if shifted is not None:
+                transform_controller._cached_composite_display_lookat = shifted
+                transform_controller._cached_composite_lookat_src = src_key
+                return shifted
         return _fallback_display_lookat(camera, transform_controller, lookat)
     transform_controller._cached_composite_display_lookat = result
     transform_controller._cached_composite_lookat_src = src_key
