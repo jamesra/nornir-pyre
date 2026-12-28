@@ -13,7 +13,6 @@ from numpy.typing import NDArray
 
 import nornir_imageregistration
 from nornir_imageregistration.grid_layout_relax import (
-    DEFAULT_PROGRESS_EVERY,
     build_fixed_mask_for_grid,
     create_grid_spacing_layout,
     four_adjacent_indices,
@@ -273,10 +272,8 @@ def run_masked_grid_relax_wave(
         grid_dims: Sequence[int] | NDArray[np.integer] | None = None,
         grid_spacing: Sequence[float] | NDArray[np.floating] | None = None,
         should_cancel: Callable[[], bool] | None = None,
-        on_progress: Callable[[NDArray[np.floating]], None] | None = None,
-        progress_every: int = DEFAULT_PROGRESS_EVERY,
 ) -> NDArray[np.floating]:
-    """Compute updated TargetPoints after a visit-once BFS relax from *seed_indices*.
+    """Compute updated TargetPoints with the free nodes reached from *seed_indices* at spring equilibrium.
 
     Pass either *grid* or both *grid_dims* and *grid_spacing*. Prefer dims/spacing
     when running off the UI thread so the worker never touches a live transform.
@@ -300,8 +297,6 @@ def run_masked_grid_relax_wave(
         grid_spacing=spacing,
         layout=layout,
         should_cancel=should_cancel,
-        on_progress=on_progress,
-        progress_every=progress_every,
     )
 
 

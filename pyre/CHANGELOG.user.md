@@ -15,6 +15,10 @@ Pyre shows new sections once after each upgrade (**Help → What's New** shows t
 
 ## 1.8.30 — not yet released
 
+- **Relax Exterior Grid Points settles in one press.** **Registration → Relax Exterior Grid Points**, and the settling after each grid registration, now move the free grid points straight to where their springs balance. Before, each press relaxed every point once, so the points kept moving a little with every press and never reached a stable state.
+<!-- 2026-12-28, James. propagate_masked_grid_positions (nornir-imageregistration grid_layout_relax) was a visit-once Gauss-Seidel sweep; now one sparse solve of sum_j w (p_j - p_i - rest_ij) = 0 over the free nodes reached from the seeds. Guard: test_solve_is_the_state_repeated_relax_sweeps_converge_to. 126x126 grid: 0.8 s off the UI thread. -->
+- **Spacebar settings have their own tab.** **Registration → Transform Settings… → Spacebar** holds the image size Spacebar registers around each point (the box drawn while it registers) and its angle search. They were on the Point / Mesh tab, next to display options.
+
 ## 1.8.29 — 2026-12-27
 
 - **Submit to Review works on any computer.** When you are signed in to the review site, its **Open in Pyre** link carries a sign-in for that one question, so Pyre needs no sign-in file. Pyre keeps that sign-in out of its log and messages. If the link has expired, Pyre says where your registration is kept and how to submit it with a new link.

@@ -6,7 +6,7 @@ import sys
 import unittest
 from unittest.mock import patch
 
-from PyQt6.QtWidgets import QApplication, QDialog, QLabel
+from PyQt6.QtWidgets import QApplication, QDialog, QLabel, QTabWidget
 
 from nornir_imageregistration.settings import SliceToSliceMethod
 from nornir_imageregistration.settings.stos_brute import StosBruteSettings
@@ -48,6 +48,23 @@ class TestGridRefinePreviewFlags(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls._app = QApplication.instance() or QApplication(sys.argv)
+
+    def test_spacebar_settings_have_their_own_tab(self) -> None:
+        dlg = TransformsSettingsDialog(AppSettings())
+        tabs = dlg.findChild(QTabWidget)
+        names = [tabs.tabText(i) for i in range(tabs.count())]
+        self.assertIn("Spacebar", names)
+        page = tabs.widget(names.index("Spacebar"))
+        self.assertIs(dlg._alignment_area.parent(), page)
+        self.assertIs(dlg._point_max_angle.parent(), page)
+
+    def test_spacebar_image_size_is_saved_to_point_registration(self) -> None:
+        settings = AppSettings()
+        dlg = TransformsSettingsDialog(settings)
+        dlg._alignment_area.setCurrentText("512")
+        dlg.apply_to_settings()
+        self.assertEqual(512, settings.stos.point_registration.alignment_area)
+        self.assertEqual([512, 512], settings.stos.point_registration.alignment_area_shape.tolist())
 
     def test_dialog_loads_current_settings(self) -> None:
         settings = AppSettings()

@@ -46,7 +46,8 @@ class TransformsSettingsDialog(QDialog):
         tabs = QTabWidget(self)
         tabs.addTab(self._build_rigid_tab(settings.stos.brute_registration), "Rigid")
         tabs.addTab(self._build_grid_tab(settings.stos.grid_refine), "Grid")
-        tabs.addTab(self._build_point_tab(settings.stos.point_registration), "Point / Mesh")
+        tabs.addTab(self._build_spacebar_tab(settings.stos.point_registration), "Spacebar")
+        tabs.addTab(self._build_point_tab(), "Point / Mesh")
         tabs.addTab(self._build_debug_tab(settings.ui), "Debug")
 
         buttons = QDialogButtonBox(
@@ -170,8 +171,8 @@ class TransformsSettingsDialog(QDialog):
         form.addRow("Min unmasked tissue %", self._masked_relax_min_unmasked)
         return page
 
-    def _build_point_tab(self, point: PointRegistrationSettings) -> QWidget:
-        """Build controls for stos.point_registration."""
+    def _build_spacebar_tab(self, point: PointRegistrationSettings) -> QWidget:
+        """Build controls for stos.point_registration: what Spacebar registers around each point."""
         page = QWidget(self)
         form = QFormLayout(page)
 
@@ -195,6 +196,20 @@ class TransformsSettingsDialog(QDialog):
         self._point_estimate_angle.setChecked(bool(point.estimate_angle))
         self._point_estimate_angle.setToolTip(
             "Add a log-polar angle estimate to the angles searched above.")
+
+        self._alignment_area.setToolTip(
+            "Side of the square image, in pixels, that Spacebar registers around each control "
+            "point. It is the box drawn on the Composite view while a point registers.")
+        form.addRow("Image size (px)", self._alignment_area)
+        form.addRow("Max angle (± degrees)", self._point_max_angle)
+        form.addRow("Angle step (degrees)", self._point_angle_step)
+        form.addRow("Estimate angle", self._point_estimate_angle)
+        return page
+
+    def _build_point_tab(self) -> QWidget:
+        """Build control point and mesh display controls."""
+        page = QWidget(self)
+        form = QFormLayout(page)
 
         self._show_mesh_lines = QCheckBox(page)
         self._show_mesh_lines.setChecked(bool(self._settings.ui.show_mesh_lines))
@@ -230,10 +245,6 @@ class TransformsSettingsDialog(QDialog):
 
         form.addRow("Open mesh transforms as", self._open_mesh_as)
         form.addRow("Composite drag moves", self._composite_drag_space)
-        form.addRow("Alignment area", self._alignment_area)
-        form.addRow("Max angle (± degrees)", self._point_max_angle)
-        form.addRow("Angle step (degrees)", self._point_angle_step)
-        form.addRow("Estimate angle", self._point_estimate_angle)
         form.addRow("Show mesh lines", self._show_mesh_lines)
         form.addRow("Colour-blind display", self._colorblind_display)
         return page
