@@ -6,7 +6,7 @@ from enum import Enum
 from typing import TYPE_CHECKING, Callable
 
 import numpy as np
-from numpy._typing import NDArray
+from numpy.typing import NDArray
 
 from pyre.interfaces.action import Action
 

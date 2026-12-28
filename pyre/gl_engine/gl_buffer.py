@@ -2,7 +2,7 @@ from typing import cast
 
 from OpenGL import GL as gl
 import numpy as np
-from numpy._typing import NDArray
+from numpy.typing import NDArray
 
 from pyre.gl_engine.helpers import check_for_error, delete_gl_object_on_teardown, raise_on_error
 from pyre.gl_engine.interfaces import IBuffer, IIndexBuffer

@@ -4,7 +4,7 @@ from dependency_injector.wiring import inject, Provide
 from dependency_injector.providers import Configuration
 import logging
 import numpy as np
-from numpy._typing import NDArray
+from numpy.typing import NDArray
 from pyre.observable import ObservableSet
 from nornir_imageregistration import ImagePermutationHelper
 

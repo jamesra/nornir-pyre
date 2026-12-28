@@ -1,7 +1,7 @@
 from abc import ABC, abstractmethod
 
 import numpy as np
-from numpy._typing import NDArray
+from numpy.typing import NDArray
 
 import nornir_imageregistration
 from pyre import Space

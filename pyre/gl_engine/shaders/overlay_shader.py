@@ -9,7 +9,7 @@ import warnings
 from OpenGL import GL as gl
 from OpenGL.GL import shaders as glshaders
 import numpy as np
-from numpy._typing import NDArray
+from numpy.typing import NDArray
 from PyQt6.QtGui import QOpenGLContext
 
 from pyre.gl_engine import raise_on_error

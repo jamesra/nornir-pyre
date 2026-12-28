@@ -3,7 +3,7 @@ from collections.abc import Sequence
 
 from OpenGL import GL as gl
 import numpy as np
-from numpy._typing import NDArray
+from numpy.typing import NDArray
 
 from pyre.gl_engine import check_for_error
 from pyre.gl_engine.shader_vao import ShaderVAO

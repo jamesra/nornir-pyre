@@ -20,7 +20,7 @@ import logging
 from OpenGL import GL as gl
 from PyQt6.QtGui import QOpenGLContext
 import numpy as np
-from numpy._typing import NDArray
+from numpy.typing import NDArray
 
 import pyre.gl_engine
 from pyre.gl_engine import raise_on_error, check_for_error

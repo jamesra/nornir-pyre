@@ -13,7 +13,9 @@ Notes for whoever updates this file. Comments like this one are not shown in Pyr
 Curated notes for **end users** of the Windows installer (not a full developer git log).
 Pyre shows new sections once after each upgrade (**Help → What's New** shows them anytime).
 
-## 1.8.30 — not yet released
+## 1.8.31 — not yet released
+
+## 1.8.30 — 2026-12-28
 
 - **Relax Exterior Grid Points settles in one press.** **Registration → Relax Exterior Grid Points**, and the settling after each grid registration, now move the free grid points straight to where their springs balance. Before, each press relaxed every point once, so the points kept moving a little with every press and never reached a stable state.
 <!-- 2026-12-28, James. propagate_masked_grid_positions (nornir-imageregistration grid_layout_relax) was a visit-once Gauss-Seidel sweep; now one sparse solve of sum_j w (p_j - p_i - rest_ij) = 0 over the free nodes reached from the seeds. Guard: test_solve_is_the_state_repeated_relax_sweeps_converge_to. 126x126 grid: 0.8 s off the UI thread. -->

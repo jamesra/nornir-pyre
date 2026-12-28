@@ -2,7 +2,7 @@ from typing import Sequence
 
 from OpenGL import GL as gl
 import numpy as np
-from numpy._typing import NDArray
+from numpy.typing import NDArray
 
 from pyre.gl_engine import IVAO, check_for_error, raise_on_error
 from pyre.gl_engine.shaders.shader_base import BaseShader, FragmentShader, VertexShader

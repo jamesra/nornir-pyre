@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dependency_injector.wiring import inject, Provide
 import numpy as np
-from numpy._typing import NDArray
+from numpy.typing import NDArray
 from pyre.observable import ObservableSet, ObservedAction
 
 import nornir_imageregistration
