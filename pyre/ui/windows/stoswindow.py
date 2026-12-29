@@ -368,6 +368,13 @@ class StosWindow(PyreWindowBase):
         menuRestoreAllWindows = restoreSubmenu.addAction("&All Windows")
         menuRestoreAllWindows.triggered.connect(  # type: ignore[union-attr]
             self.onRestoreOrientationAllWindows)
+        restoreSubmenu.addSeparator()
+        menuRestoreCompositeNoBrowser = restoreSubmenu.addAction("Composite Only, &without Browser")
+        menuRestoreCompositeNoBrowser.triggered.connect(  # type: ignore[union-attr]
+            self.onRestoreOrientationCompositeOnlyNoBrowser)
+        menuRestoreAllNoBrowser = restoreSubmenu.addAction("All Windows, wi&thout Browser")
+        menuRestoreAllNoBrowser.triggered.connect(  # type: ignore[union-attr]
+            self.onRestoreOrientationAllWindowsNoBrowser)
 
         menu.addSeparator()
         menuContrast = menu.addAction("C&ontrast…")
@@ -643,16 +650,21 @@ class StosWindow(PyreWindowBase):
     def _layout_browser_in_work_area(
             cls,
             window_manager: IWindowManager | None = None,
-            work_area: tuple[int, int, int, int] | None = None) -> int:
+            work_area: tuple[int, int, int, int] | None = None,
+            with_browser: bool = True) -> int:
         """Place the open folder browser in the left strip; return the reserved width.
 
         Returns 0 when the browser is closed or minimized, so layouts give its strip to the
-        other windows. No layout opens the browser.
+        other windows. No layout opens the browser. *with_browser* False minimizes an open
+        browser so the views take the whole work area.
         """
         del window_manager
         browser = cls._folder_browser
         # Qt reports a minimized window as visible.
         if browser is None or not browser.isVisible() or browser.isMinimized():
+            return 0
+        if not with_browser:
+            browser.showMinimized()
             return 0
         work_x, work_y, work_w, work_h = (
             work_area if work_area is not None else cls._primary_work_area())
@@ -662,12 +674,13 @@ class StosWindow(PyreWindowBase):
         return browser_w
 
     @classmethod
-    def apply_single_monitor_composite_layout(cls, window_manager: IWindowManager) -> None:
+    def apply_single_monitor_composite_layout(cls, window_manager: IWindowManager,
+                                              with_browser: bool = True) -> None:
         """Hide Source/Target; fill remaining work area with Composite (browser strip if open)."""
         if ViewType.Composite not in window_manager:
             return
         work_x, work_y, work_w, work_h = cls._primary_work_area()
-        browser_w = cls._layout_browser_in_work_area(window_manager)
+        browser_w = cls._layout_browser_in_work_area(window_manager, with_browser=with_browser)
 
         if ViewType.Source in window_manager:
             window_manager[ViewType.Source].hide()
@@ -688,14 +701,15 @@ class StosWindow(PyreWindowBase):
     def apply_single_monitor_all_windows_layout(
             cls,
             window_manager: IWindowManager,
-            display_index: int = 0) -> None:
+            display_index: int = 0,
+            with_browser: bool = True) -> None:
         """Tile Source/Target on top and Composite below, leaving a left browser strip when open."""
         for view_type in (ViewType.Source, ViewType.Target, ViewType.Composite):
             if view_type not in window_manager:
                 return
         work_x, work_y, work_w, work_h = cls._work_area_for_display(display_index)
         browser_w = cls._layout_browser_in_work_area(
-            window_manager, work_area=(work_x, work_y, work_w, work_h))
+            window_manager, work_area=(work_x, work_y, work_w, work_h), with_browser=with_browser)
 
         rest_x = work_x + browser_w
         rest_w = max(work_w - browser_w, 1)
@@ -721,6 +735,14 @@ class StosWindow(PyreWindowBase):
     def onRestoreOrientationAllWindows(self) -> None:
         """Restore Source/Target/Composite tiling, with room for the STOS file browser when it is open."""
         StosWindow.apply_single_monitor_all_windows_layout(self._window_manager)
+
+    def onRestoreOrientationCompositeOnlyNoBrowser(self) -> None:
+        """Composite-only layout over the whole work area; minimizes an open STOS file browser."""
+        StosWindow.apply_single_monitor_composite_layout(self._window_manager, with_browser=False)
+
+    def onRestoreOrientationAllWindowsNoBrowser(self) -> None:
+        """Source/Target/Composite tiling over the whole work area; minimizes an open STOS file browser."""
+        StosWindow.apply_single_monitor_all_windows_layout(self._window_manager, with_browser=False)
 
     def onRestoreOrientation(self) -> None:
         """Legacy entry point; defaults to All Windows restore."""

@@ -15,6 +15,9 @@ Pyre shows new sections once after each upgrade (**Help → What's New** shows t
 
 ## 1.8.31 — not yet released
 
+- **Window layouts without the STOS browser.** **View → Restore Orientation** has two new entries, **Composite Only, without Browser** and **All Windows, without Browser**. They minimize an open STOS file browser and spread the views over the whole screen. The other entries still keep a strip on the left for the browser when it is open.
+<!-- 2026-12-29, James: "window layout on a single monitor to layout the views without the stos browser window via the menu". 3de16c6 skipped only a closed or minimized browser. Guard: test_layout_without_browser_minimizes_it_and_uses_whole_screen. -->
+
 ## 1.8.30 — 2026-12-28
 
 - **Relax Exterior Grid Points settles in one press.** **Registration → Relax Exterior Grid Points**, and the settling after each grid registration, now move the free grid points straight to where their springs balance. Before, each press relaxed every point once, so the points kept moving a little with every press and never reached a stable state.

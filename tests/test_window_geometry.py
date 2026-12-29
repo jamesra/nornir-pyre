@@ -597,6 +597,44 @@ class TestSingleMonitorAllWindowsLayout(unittest.TestCase):
         self.assertEqual(by_widget[target], (3040, 0, 800, 540))
         self.assertEqual(by_widget[composite], (2240, 540, 1600, 540))
 
+    @patch("pyre.ui.windows.stoswindow.StosWindow.sync_window_visibility_menus")
+    @patch("PyQt6.QtGui.QGuiApplication")
+    def test_layout_without_browser_minimizes_it_and_uses_whole_screen(
+            self, mock_qgui: MagicMock, _sync: MagicMock) -> None:
+        from pyre.interfaces.viewtype import ViewType
+        from pyre.ui.windows.stoswindow import StosWindow
+
+        mock_qgui.screens.return_value = [_screen(QRect(0, 0, 1920, 1080))]
+        source = MagicMock(spec=QMainWindow)
+        target = MagicMock(spec=QMainWindow)
+        composite = MagicMock(spec=QMainWindow)
+        windows = {ViewType.Source: source, ViewType.Target: target, ViewType.Composite: composite}
+        window_manager = MagicMock()
+        window_manager.__contains__ = lambda _self, key: key in windows
+        window_manager.__getitem__ = lambda _self, key: windows[key]
+        browser = MagicMock()
+        browser.isVisible.return_value = True
+        browser.isMinimized.return_value = False
+
+        old_browser = StosWindow._folder_browser
+        StosWindow._folder_browser = browser
+        try:
+            with patch("pyre.ui.windows.stoswindow.apply_frame_geometry_to_widget") as mock_apply:
+                StosWindow.apply_single_monitor_all_windows_layout(window_manager, with_browser=False)
+                all_windows = {call.args[0]: call.args[1:] for call in mock_apply.call_args_list}
+                mock_apply.reset_mock()
+                StosWindow.apply_single_monitor_composite_layout(window_manager, with_browser=False)
+                composite_only = {call.args[0]: call.args[1:] for call in mock_apply.call_args_list}
+        finally:
+            StosWindow._folder_browser = old_browser
+
+        browser.showMinimized.assert_called()
+        self.assertNotIn(browser, all_windows)
+        self.assertEqual(all_windows[source], (0, 0, 960, 540))
+        self.assertEqual(all_windows[target], (960, 0, 960, 540))
+        self.assertEqual(all_windows[composite], (0, 540, 1920, 540))
+        self.assertEqual(composite_only, {composite: (0, 0, 1920, 1080)})
+
 
 if __name__ == "__main__":
     unittest.main()
