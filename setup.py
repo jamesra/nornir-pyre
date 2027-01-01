@@ -35,12 +35,12 @@ setup(
         "PyYAML>=6.0.2",
         "PyQt6>=6.6.0",
         "PyQt6-sip>=13.6.0",
-        "nornir_shared @ git+https://github.com/jamesra/nornir-shared.git@dev-v1.5.2",
-        "nornir_pools @ git+https://github.com/jamesra/nornir-pools.git@dev-v1.5.2",
-        "nornir_imageregistration @ git+https://github.com/jamesra/nornir-imageregistration.git@cupy-v1.6.5",
+        "nornir_shared @ git+https://github.com/jamesra/nornir-shared.git@dev",
+        "nornir_pools @ git+https://github.com/jamesra/nornir-pools.git@dev",
+        "nornir_imageregistration @ git+https://github.com/jamesra/nornir-imageregistration.git@dev",
     ],
     extras_require={
-        "test": ["nose"],
+        "test": ["pytest"],
         "gl": ["pyopengl-accelerate"],
     },
     package_data={
