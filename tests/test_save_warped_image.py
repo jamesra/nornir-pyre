@@ -155,8 +155,8 @@ class TestTransformForHostAssembly(unittest.TestCase):
         except ImportError:
             self.skipTest("Grid transform modules unavailable")
 
-        if not nornir_imageregistration.HasCupy():
-            self.skipTest("CuPy not available")
+        if not nornir_imageregistration.HasCudaDevice():
+            self.skipTest("needs a CUDA device")
 
         grid = nornir_imageregistration.ITKGridDivision((32, 32), cell_size=(16, 16))
         rigid = Rigid(target_offset=(1.0, 2.0), source_rotation_center=(8.0, 8.0), angle=0.1)

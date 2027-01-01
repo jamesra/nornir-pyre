@@ -21,7 +21,7 @@ from typing import Any
 import nornir_imageregistration
 import numpy as np
 import scipy.ndimage
-from nornir_imageregistration.computational_lib import HasCupy
+from nornir_imageregistration.computational_lib import HasCudaDevice
 from nornir_imageregistration.local_distortion_correction import (
     ApproximateRigidTransformByTargetPoints,
 )
@@ -84,7 +84,7 @@ def _gpu_mesh(rigid: Rigid) -> nornir_imageregistration.ITransform:
     return MeshWithRBFFallback_GPUComponent(cupy.asarray(np.hstack([target_points, source_points])))
 
 
-@unittest.skipUnless(HasCupy(), "requires CuPy and a CUDA device")
+@unittest.skipUnless(HasCudaDevice(), "needs a CUDA device")
 class TestHostTransformSnapshotGpu(unittest.TestCase):
     """GPU grid and mesh transforms become CPU transforms with the same mapping."""
 

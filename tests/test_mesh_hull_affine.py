@@ -12,7 +12,7 @@ import unittest
 
 import nornir_imageregistration
 import numpy as np
-from nornir_imageregistration.computational_lib import HasCupy
+from nornir_imageregistration.computational_lib import HasCudaDevice
 from nornir_imageregistration.transforms import one_way_rbftransform as owr
 from pyre import mesh_hull_affine
 from pyre.controllers.transformcontroller import TransformController
@@ -112,7 +112,7 @@ class TestMeshHullAffine(_MeshCases, unittest.TestCase):
     pass
 
 
-@unittest.skipUnless(HasCupy(), "requires CuPy")
+@unittest.skipUnless(HasCudaDevice(), "needs a CUDA device")
 class TestGpuMeshHullAffine(_MeshCases, unittest.TestCase):
 
     def _model(self):

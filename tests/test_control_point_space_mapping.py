@@ -223,7 +223,7 @@ class TestMapPairForControlPointCreate(unittest.TestCase):
         np.testing.assert_allclose(added[2:4], np.array((-25.0, -20.0)))
         self.assertIs(mesh._ForwardRBFInstance, live_rbf)
 
-    @unittest.skipUnless(nornir_imageregistration.HasCupy(), "requires CuPy")
+    @unittest.skipUnless(nornir_imageregistration.HasCudaDevice(), "needs a CUDA device")
     def test_map_pair_host_from_cupy_transform_output(self) -> None:
         """GPU mesh InverseTransform/Transform returns CuPy; create-point needs host YX."""
         import cupy as cp

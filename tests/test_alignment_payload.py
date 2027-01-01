@@ -8,7 +8,7 @@ import unittest
 import numpy as np
 
 import nornir_imageregistration
-from nornir_imageregistration.computational_lib import HasCupy
+from nornir_imageregistration.computational_lib import HasCudaDevice
 from nornir_imageregistration.image_permutation_helper import ImagePermutationHelper
 from pyre.controllers.alignment_payload import (
     SharedImagePairRef,
@@ -94,7 +94,7 @@ class TestStageImagePair(unittest.TestCase):
         broken._image_with_mask_as_noise = np.zeros((0, 0), dtype=np.float32)
         self.assertIsNone(stage_image_pair(broken, source))
 
-    @unittest.skipUnless(HasCupy(), "requires CuPy")
+    @unittest.skipUnless(HasCudaDevice(), "needs a CUDA device")
     def test_cupy_helper_stages_to_host(self) -> None:
         """A CuPy session must still reach a worker as host memory."""
         source = _helper(use_cupy=True)

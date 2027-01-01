@@ -11,7 +11,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from nornir_imageregistration.alignment_record import AlignmentRecord
-from nornir_imageregistration.computational_lib import ComputationLib, HasCupy
+from nornir_imageregistration.computational_lib import ComputationLib, HasCudaDevice
 from nornir_imageregistration.transforms.meshwithrbffallback import MeshWithRBFFallback
 from PyQt6.QtCore import QThread
 from pyre.controllers.control_point_registration_queue import (
@@ -507,7 +507,7 @@ class TestRegistrationApply(unittest.TestCase):
         self.assertFalse(controller.busy_point_ids)
         self.assertFalse(controller.registration_apply_in_progress)
 
-    @unittest.skipUnless(HasCupy(), "requires CuPy")
+    @unittest.skipUnless(HasCudaDevice(), "needs a CUDA device")
     def test_enqueue_accepts_cupy_fixed_point(self) -> None:
         """GPU TargetPoints rows cannot be np.asarray'd; queue snapshot/apply use host YX."""
         import cupy as cp

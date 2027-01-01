@@ -10,7 +10,7 @@ from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
 import nornir_imageregistration
-from nornir_imageregistration.computational_lib import HasCupy
+from nornir_imageregistration.computational_lib import HasCudaDevice
 from nornir_imageregistration.transforms.meshwithrbffallback import MeshWithRBFFallback
 
 from pyre.array_host import yx_host, leading_axis_len
@@ -53,7 +53,7 @@ class TestYxHost(unittest.TestCase):
         np.testing.assert_allclose(yx_host(np.array([[y, x]], dtype=np.float64)), expected)
         self.assertIsInstance(yx_host(expected), np.ndarray)
 
-    @unittest.skipUnless(HasCupy(), "requires CuPy")
+    @unittest.skipUnless(HasCudaDevice(), "needs a CUDA device")
     def test_yx_host_from_cupy_row(self) -> None:
         import cupy as cp
 
@@ -63,7 +63,7 @@ class TestYxHost(unittest.TestCase):
         self.assertIsInstance(host, np.ndarray)
         self.assertFalse(isinstance(host, cp.ndarray))
 
-    @unittest.skipUnless(HasCupy(), "requires CuPy")
+    @unittest.skipUnless(HasCudaDevice(), "needs a CUDA device")
     def test_known_yx_from_pair_accepts_cupy(self) -> None:
         import cupy as cp
 
@@ -82,7 +82,7 @@ class TestMeshOverlayAndMerge(unittest.TestCase):
         np.testing.assert_allclose(verts, [[2.0, 1.0], [4.0, 3.0]])
         self.assertIsInstance(verts, np.ndarray)
 
-    @unittest.skipUnless(HasCupy(), "requires CuPy")
+    @unittest.skipUnless(HasCudaDevice(), "needs a CUDA device")
     def test_mesh_overlay_verts_xy_from_cupy(self) -> None:
         import cupy as cp
 
@@ -92,7 +92,7 @@ class TestMeshOverlayAndMerge(unittest.TestCase):
         self.assertIsInstance(verts, np.ndarray)
         self.assertFalse(isinstance(verts, cp.ndarray))
 
-    @unittest.skipUnless(HasCupy(), "requires CuPy")
+    @unittest.skipUnless(HasCudaDevice(), "needs a CUDA device")
     def test_draw_lines_accepts_cupy_source_points(self) -> None:
         import cupy as cp
 
@@ -119,7 +119,7 @@ class TestMeshOverlayAndMerge(unittest.TestCase):
         host = nornir_imageregistration.EnsureNumpyArray(merged)
         self.assertEqual(host.shape[0], 2)
 
-    @unittest.skipUnless(HasCupy(), "requires CuPy")
+    @unittest.skipUnless(HasCudaDevice(), "needs a CUDA device")
     def test_merge_point_pairs_numpy_and_cupy(self) -> None:
         import cupy as cp
 
@@ -132,7 +132,7 @@ class TestMeshOverlayAndMerge(unittest.TestCase):
         self.assertIn((0.0, 0.0, 1.0, 1.0), rows)
         self.assertIn((2.0, 2.0, 3.0, 3.0), rows)
 
-    @unittest.skipUnless(HasCupy(), "requires CuPy")
+    @unittest.skipUnless(HasCudaDevice(), "needs a CUDA device")
     def test_find_corresponding_points_stays_on_transform_backend(self) -> None:
         import cupy as cupy_mod
 
@@ -158,7 +158,7 @@ class TestMeshOverlayAndMerge(unittest.TestCase):
         self.assertFalse(isinstance(host_pairs, cupy_mod.ndarray))
         self.assertEqual(int(host_pairs.shape[0]), 3)
 
-    @unittest.skipUnless(HasCupy(), "requires CuPy")
+    @unittest.skipUnless(HasCudaDevice(), "needs a CUDA device")
     def test_collect_verticies_host_verts_after_cupy_transform_points(self) -> None:
         import cupy as cupy_mod
 
@@ -174,7 +174,7 @@ class TestMeshOverlayAndMerge(unittest.TestCase):
         self.assertGreaterEqual(int(host.shape[0]), 4)
         self.assertEqual(int(host.shape[1]), 4)
 
-    @unittest.skipUnless(HasCupy(), "requires CuPy")
+    @unittest.skipUnless(HasCudaDevice(), "needs a CUDA device")
     def test_indices_to_remove_accepts_cupy_points(self) -> None:
         import cupy as cp
 
@@ -201,7 +201,7 @@ class TestLeadingAxisLen(unittest.TestCase):
         pts = np.zeros((n, w), dtype=np.float64)
         self.assertEqual(leading_axis_len(pts), n)
 
-    @unittest.skipUnless(HasCupy(), "requires CuPy")
+    @unittest.skipUnless(HasCudaDevice(), "needs a CUDA device")
     def test_cupy_does_not_require_implicit_numpy(self) -> None:
         import cupy as cp
 

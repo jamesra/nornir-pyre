@@ -12,7 +12,7 @@ import unittest
 
 import nornir_imageregistration
 import numpy as np
-from nornir_imageregistration.computational_lib import HasCupy
+from nornir_imageregistration.computational_lib import HasCudaDevice
 from nornir_imageregistration.transforms import TwoWayRBFWithLinearCorrection
 from pyre.controllers.transformcontroller import TransformController
 from pyre.space import Space
@@ -23,7 +23,7 @@ def _points() -> np.ndarray:
     return np.hstack([fixed, fixed + np.array([5.0, -3.0])])
 
 
-@unittest.skipUnless(HasCupy(), "requires CuPy")
+@unittest.skipUnless(HasCudaDevice(), "needs a CUDA device")
 class TestSetPointsAcceptsDeviceSnapshot(unittest.TestCase):
 
     def test_gpu_mesh_restores_its_own_snapshot(self) -> None:

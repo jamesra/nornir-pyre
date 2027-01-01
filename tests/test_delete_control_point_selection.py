@@ -11,7 +11,7 @@ import unittest
 
 import nornir_imageregistration
 import numpy as np
-from nornir_imageregistration.computational_lib import HasCupy
+from nornir_imageregistration.computational_lib import HasCudaDevice
 from pyre.commands.stos.actionmaphelpers import mesh_can_delete, points_to_delete
 from pyre.commands.stos.deletecontrolpointcommand import DeleteControlPointCommand
 from pyre.commands.transform_undo import save_points_undo
@@ -94,7 +94,7 @@ class TestDeleteRbf(_DeleteCases, unittest.TestCase):
         return nornir_imageregistration.transforms.TwoWayRBFWithLinearCorrection(points[:, 2:], points[:, :2])
 
 
-@unittest.skipUnless(HasCupy(), "requires CuPy")
+@unittest.skipUnless(HasCudaDevice(), "needs a CUDA device")
 class TestDeleteGpuMesh(_DeleteCases, unittest.TestCase):
 
     def _model(self):

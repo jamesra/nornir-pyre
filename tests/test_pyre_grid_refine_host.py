@@ -7,7 +7,7 @@ import unittest
 import numpy as np
 
 import nornir_imageregistration
-from nornir_imageregistration.computational_lib import HasCupy
+from nornir_imageregistration.computational_lib import HasCudaDevice
 from nornir_imageregistration.mmap_metadata import memmap_metadata
 from nornir_imageregistration.refine_shared.progress import snapshot_transform_for_preview
 
@@ -29,7 +29,7 @@ class TestPyreGridRefineHost(unittest.TestCase):
     def test_create_pyre_grid_refinement_settings_forces_host(self) -> None:
         previous = nornir_imageregistration.GetActiveComputationLib()
         try:
-            if HasCupy():
+            if HasCudaDevice():
                 nornir_imageregistration.SetActiveComputationLib(
                     nornir_imageregistration.ComputationLib.cupy)
             source, target = self._pair_helpers()
@@ -48,14 +48,14 @@ class TestPyreGridRefineHost(unittest.TestCase):
                 self.assertIsInstance(
                     settings.source_image_meta,
                     (nornir_imageregistration.Shared_Mem_Metadata, memmap_metadata))
-                if HasCupy():
+                if HasCudaDevice():
                     import cupy as cupy_mod
                     self.assertFalse(isinstance(settings.target_image, cupy_mod.ndarray))
                     self.assertFalse(isinstance(settings.source_image, cupy_mod.ndarray))
         finally:
             nornir_imageregistration.SetActiveComputationLib(previous)
 
-    @unittest.skipUnless(HasCupy(), "requires CuPy")
+    @unittest.skipUnless(HasCudaDevice(), "needs a CUDA device")
     def test_pyre_worker_transform_snapshot_is_host_mesh(self) -> None:
         import cupy as cupy_mod
 
